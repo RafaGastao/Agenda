@@ -12,7 +12,7 @@ const DEFAULT_SETTINGS = {
   daysAhead: 30,
   minNoticeMinutes: 60,
   // true: reservas chegam como 'pendente' e o dono aceita ou recusa no painel
-  requireApproval: false,
+  requireApproval: true,
   // 0 = domingo ... 6 = sábado
   weekly: {
     0: { open: false, start: '09:00', end: '13:00', breakStart: '', breakEnd: '' },

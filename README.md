@@ -16,7 +16,7 @@ Site de agendamento de horários. O cliente escolhe um dia e um horário livre n
 - **Google Agenda**: botão **Conectar com Google**.
 - Dá para "instalar" o painel na tela inicial do celular (no navegador, "Adicionar à tela inicial").
 
-**Aprovação manual (opcional)**: com ela ligada, a reserva chega como *Pendente*, o horário fica segurado, aparece no Google Agenda como "[Pendente] ..." e o dono toca em **Aceitar** ou **Recusar** no painel. Desligada (padrão), toda reserva é confirmada na hora.
+**Aprovação manual (ligada por padrão)**: com ela ligada, a reserva chega como *Pendente*, o horário fica segurado, aparece no Google Agenda como "[Pendente] ..." e o dono toca em **Aceitar** ou **Recusar** no painel. Se o dono desligar essa opção, toda reserva é confirmada na hora.
 
 ## Rodar no computador
 

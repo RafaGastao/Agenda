@@ -9,7 +9,7 @@ async function start() {
   const s = getSettings(db);
   const weekly = {};
   for (let d = 0; d < 7; d++) weekly[d] = { open: true, start: '00:00', end: '23:59', breakStart: '', breakEnd: '' };
-  setKv(db, 'settings', { ...s, weekly, minNoticeMinutes: 0, slotMinutes: 30 });
+  setKv(db, 'settings', { ...s, weekly, minNoticeMinutes: 0, slotMinutes: 30, requireApproval: false });
   const app = createApp({ db, adminPassword: 'segredo' });
   const server = await new Promise((resolve) => { const srv = app.listen(0, () => resolve(srv)); });
   const base = `http://127.0.0.1:${server.address().port}`;
