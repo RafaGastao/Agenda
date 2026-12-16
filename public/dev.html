@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Área do desenvolvedor</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header style="background:#1f2333">
+    <div class="container">
+      <h1>Área do desenvolvedor</h1>
+      <p>Configuração do site e acesso do dono.</p>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="setup" class="hidden">
+      <form class="card" id="setup-form">
+        <h2>Primeiro acesso</h2>
+        <p class="muted">Digite o código de instalação que aparece no log do servidor e crie a sua senha. Isso só é feito uma vez.</p>
+        <label for="setup-code">Código de instalação</label>
+        <input id="setup-code" required autocomplete="off" style="text-transform:uppercase">
+        <label for="setup-pw">Sua senha</label>
+        <input id="setup-pw" type="password" required minlength="6" autocomplete="new-password">
+        <label for="setup-pw2">Repita a senha</label>
+        <input id="setup-pw2" type="password" required minlength="6" autocomplete="new-password">
+        <div id="setup-msg"></div>
+        <button class="btn" style="margin-top:12px">Criar acesso</button>
+      </form>
+    </section>
+
+    <section id="login" class="hidden">
+      <form class="card" id="login-form">
+        <h2>Entrar</h2>
+        <label for="login-pw">Senha do desenvolvedor</label>
+        <input id="login-pw" type="password" required autocomplete="current-password">
+        <div id="login-msg"></div>
+        <button class="btn" style="margin-top:12px">Entrar</button>
+      </form>
+    </section>
+
+    <section id="home" class="hidden">
+      <div class="card">
+        <div class="row">
+          <h2 style="margin:0">Acesso do dono</h2>
+          <div style="flex:0"><button class="btn small secondary" id="logout">Sair</button></div>
+        </div>
+        <p id="owner-status"></p>
+        <button class="btn" id="gen">Gerar senha provisória</button>
+        <div id="gen-result" class="hidden" style="margin-top:16px">
+          <p>Senha provisória do dono (aparece <strong>só agora</strong>, anote ou envie):</p>
+          <p style="font-size:1.6rem;font-family:monospace;letter-spacing:2px;background:#eef2ff;padding:12px;border-radius:8px;text-align:center" id="gen-pw"></p>
+          <div class="row">
+            <button class="btn secondary" id="copy">Copiar mensagem</button>
+            <a class="btn" id="whats" target="_blank" rel="noopener" style="text-align:center">Enviar pelo WhatsApp</a>
+          </div>
+          <p class="muted">No primeiro login o dono será obrigado a trocar essa senha por uma dele.</p>
+        </div>
+      </div>
+
+      <form class="card" id="pw-form">
+        <h2>Trocar minha senha</h2>
+        <label for="pw-current">Senha atual</label>
+        <input id="pw-current" type="password" required autocomplete="current-password">
+        <label for="pw-new">Nova senha</label>
+        <input id="pw-new" type="password" required minlength="6" autocomplete="new-password">
+        <div id="pw-msg"></div>
+        <button class="btn secondary" style="margin-top:12px">Salvar</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="/dev.js"></script>
+</body>
+</html>

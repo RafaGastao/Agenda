@@ -24,10 +24,10 @@ Precisa do [Node.js](https://nodejs.org) 22.13 ou mais novo.
 
 ```bash
 npm install
-ADMIN_PASSWORD=minhasenha npm start
+npm start
 ```
 
-Abra http://localhost:3000 (site) e http://localhost:3000/admin (painel).
+Abra http://localhost:3000 (site), http://localhost:3000/admin (painel do dono) e http://localhost:3000/dev (área do desenvolvedor).
 
 Testes: `npm test`.
 
@@ -35,8 +35,7 @@ Testes: `npm test`.
 
 | Variável | Para que serve |
 | --- | --- |
-| `ADMIN_PASSWORD` | Senha **provisória** do painel, que você manda para o dono. **Obrigatório definir ao publicar.** |
-| `ADMIN_PASSWORD_RESET` | Use `true` uma vez se o dono esquecer a senha (veja abaixo). |
+| `DEV_RESET` | Use `true` uma vez se você esquecer a senha da área do desenvolvedor (veja abaixo). |
 | `PORT` | Porta do servidor (padrão 3000). |
 | `DB_FILE` | Onde salvar o banco SQLite (padrão `data/agenda.db`). |
 | `PUBLIC_URL` | Endereço público do site, ex.: `https://minhaagenda.onrender.com`. Usado no login do Google. |
@@ -44,13 +43,23 @@ Testes: `npm test`.
 | `GOOGLE_CALENDAR_ID` | Opcional. Agenda onde criar os eventos (padrão: a agenda principal do dono). |
 | `TZ_ESTABELECIMENTO` | Fuso horário (padrão `America/Sao_Paulo`). |
 
-## Senha do dono
+## Senhas (nada fica no código)
 
-1. Defina `ADMIN_PASSWORD` com uma senha provisória e mande para o dono.
-2. No primeiro login em `/admin`, o painel obriga o dono a criar uma senha só dele (mínimo 6 caracteres). A provisória deixa de funcionar.
-3. A senha do dono fica guardada só como hash (ninguém consegue ler). Ele pode trocar quando quiser no botão **Trocar senha**; ao trocar, os outros aparelhos são desconectados.
+Nenhuma senha fica no código nem no GitHub. Elas são criadas dentro do próprio site e guardadas no banco só como hash (ninguém consegue ler).
 
-**Esqueceu a senha?** Reinicie o servidor uma vez com `ADMIN_PASSWORD_RESET=true`. A senha provisória (`ADMIN_PASSWORD`) volta a valer e o dono cria uma nova no próximo login. Depois remova essa variável.
+**Sua senha (área do desenvolvedor, `/dev`)**
+1. Na primeira vez que o servidor sobe, ele mostra no log um **código de instalação** (ex.: `15931A50`).
+2. Abra `/dev`, digite o código e crie a sua senha. O código só vale uma vez.
+
+**Senha do dono**
+1. Em `/dev`, clique em **Gerar senha provisória**. A senha aparece uma única vez, com botões para copiar a mensagem ou mandar pelo WhatsApp.
+2. No primeiro login em `/admin`, o dono é obrigado a criar uma senha só dele. A provisória deixa de funcionar.
+3. O dono pode trocar a senha quando quiser no botão **Trocar senha**; ao trocar, os outros aparelhos dele são desconectados.
+4. Se o dono esquecer a senha, gere uma nova provisória em `/dev`.
+
+**Esqueceu a sua senha do `/dev`?** Reinicie o servidor uma vez com `DEV_RESET=true`: um novo código de instalação aparece no log. Depois remova essa variável.
+
+Depois de 10 senhas erradas, o site bloqueia novas tentativas daquele endereço por 15 minutos.
 
 ## Conectar ao Google Agenda
 
@@ -79,7 +88,8 @@ Qualquer serviço que rode Node.js com um disco persistente serve. Exemplo com o
 1. **New > Web Service**, conecte este repositório.
 2. Build command: `npm install`. Start command: `npm start`.
 3. Adicione um **Disk** (ex.: montado em `/var/data`) e defina `DB_FILE=/var/data/agenda.db`. Sem disco, as reservas se perdem a cada deploy.
-4. Defina `ADMIN_PASSWORD`, `PUBLIC_URL` e as variáveis do Google.
+4. Defina `PUBLIC_URL` e as variáveis do Google.
+5. Depois do deploy, veja o código de instalação no log do Render e abra `/dev` para criar sua senha.
 
 ## Como funciona por dentro
 
@@ -87,5 +97,6 @@ Qualquer serviço que rode Node.js com um disco persistente serve. Exemplo com o
 - `src/app.js`: rotas da API (site público, painel e Google).
 - `src/slots.js`: cálculo dos horários livres.
 - `src/google.js`: login com Google (OAuth) e criação/remoção de eventos.
+- `src/password.js`: senhas do desenvolvedor e do dono (hash scrypt).
 - `src/db.js`: banco SQLite (nativo do Node, sem instalar nada).
-- `public/`: páginas do site (`index.html`) e do painel (`admin.html`).
+- `public/`: páginas do site (`index.html`), do painel do dono (`admin.html`) e da área do desenvolvedor (`dev.html`).

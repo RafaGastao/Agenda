@@ -6,10 +6,11 @@ const { slotsForDate, isValidDate, addDays, nowLocal, toMinutes } = require('./s
 const google = require('./google');
 const password = require('./password');
 
-const COOKIE = 'agenda_admin';
+const COOKIES = { owner: 'agenda_admin', dev: 'agenda_dev' };
 const SESSION_DAYS = 30;
+const MAX_FAILS = 10; // tentativas erradas de senha por IP a cada 15 minutos
 
-function createApp({ db, adminPassword, publicUrl }) {
+function createApp({ db, publicUrl }) {
   const app = express();
   app.set('trust proxy', true);
   app.use(express.json({ limit: '50kb' }));
@@ -18,30 +19,58 @@ function createApp({ db, adminPassword, publicUrl }) {
   const secret = getSessionSecret(db);
   const sign = (value) => crypto.createHmac('sha256', secret).update(value).digest('base64url');
 
-  function makeSession() {
-    const payload = `${Date.now() + SESSION_DAYS * 864e5}.${password.version(db)}`;
-    return `${payload}.${sign(payload)}`;
-  }
+  // ---------- Sessões (cookie assinado; trocar a senha derruba sessões antigas) ----------
 
-  function isLoggedIn(req) {
-    const raw = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`));
+  function isLoggedIn(req, who) {
+    const name = COOKIES[who];
+    const raw = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(`${name}=`));
     if (!raw) return false;
-    const [exp, ver, sig] = raw.slice(COOKIE.length + 1).split('.');
-    if (!exp || !ver || !sig || Number(exp) < Date.now() || Number(ver) !== password.version(db)) return false;
-    const expected = sign(`${exp}.${ver}`);
+    const [exp, ver, sig] = raw.slice(name.length + 1).split('.');
+    if (!exp || !ver || !sig || Number(exp) < Date.now() || Number(ver) !== password.version(db, who)) return false;
+    const expected = sign(`${who}.${exp}.${ver}`);
     return sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
   }
 
-  function setSessionCookie(req, res) {
+  function setSession(req, res, who) {
+    const exp = Date.now() + SESSION_DAYS * 864e5;
+    const ver = password.version(db, who);
+    const value = `${exp}.${ver}.${sign(`${who}.${exp}.${ver}`)}`;
     const secure = req.secure ? '; Secure' : '';
-    res.setHeader('Set-Cookie', `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure}`);
+    res.append('Set-Cookie', `${COOKIES[who]}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure}`);
   }
 
-  /** Logado e já trocou a senha provisória. */
+  function clearSession(res, who) {
+    res.append('Set-Cookie', `${COOKIES[who]}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+  }
+
+  // Limite simples contra quem tenta adivinhar senhas.
+  const fails = new Map();
+  function tooManyFails(req) {
+    const f = fails.get(req.ip);
+    return !!f && f.count >= MAX_FAILS && f.until > Date.now();
+  }
+  function registerFail(req) {
+    const f = fails.get(req.ip);
+    if (!f || f.until < Date.now()) fails.set(req.ip, { count: 1, until: Date.now() + 15 * 60e3 });
+    else f.count++;
+  }
+  const TOO_MANY = 'Muitas tentativas. Espere 15 minutos e tente de novo.';
+
+  /** Dono logado e já trocou a senha provisória. */
   function requireAdmin(req, res, next) {
-    if (!isLoggedIn(req)) return res.status(401).json({ error: 'Faça login no painel.' });
-    if (password.mustChange(db)) return res.status(403).json({ error: 'Troque a senha provisória para continuar.', mustChange: true });
+    if (!isLoggedIn(req, 'owner')) return res.status(401).json({ error: 'Faça login no painel.' });
+    if (password.isTemporary(db, 'owner')) return res.status(403).json({ error: 'Troque a senha provisória para continuar.', mustChange: true });
     next();
+  }
+
+  function requireDev(req, res, next) {
+    if (!isLoggedIn(req, 'dev')) return res.status(401).json({ error: 'Faça login na área do desenvolvedor.' });
+    next();
+  }
+
+  function checkNewPassword(next) {
+    if (next.length < password.MIN_LENGTH) return `A senha precisa ter pelo menos ${password.MIN_LENGTH} caracteres.`;
+    return null;
   }
 
   const redirectUri = (req) => `${publicUrl || `${req.protocol}://${req.get('host')}`}/api/admin/google/callback`;
@@ -108,31 +137,104 @@ function createApp({ db, adminPassword, publicUrl }) {
   // ---------- Painel do dono ----------
 
   app.post('/api/admin/login', (req, res) => {
-    if (!password.verify(db, req.body?.password || '', adminPassword)) return res.status(401).json({ error: 'Senha incorreta.' });
-    setSessionCookie(req, res);
-    res.json({ ok: true, mustChange: password.mustChange(db) });
+    if (tooManyFails(req)) return res.status(429).json({ error: TOO_MANY });
+    if (!password.exists(db, 'owner')) return res.status(401).json({ error: 'O painel ainda não tem senha. Peça a senha provisória a quem cuida do site.' });
+    if (!password.verify(db, 'owner', req.body?.password || '')) {
+      registerFail(req);
+      return res.status(401).json({ error: 'Senha incorreta.' });
+    }
+    setSession(req, res, 'owner');
+    res.json({ ok: true, mustChange: password.isTemporary(db, 'owner') });
   });
 
   app.post('/api/admin/logout', (req, res) => {
-    res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+    clearSession(res, 'owner');
     res.json({ ok: true });
   });
 
   app.get('/api/admin/me', (req, res) => {
-    const loggedIn = isLoggedIn(req);
-    res.json({ loggedIn, mustChange: loggedIn && password.mustChange(db) });
+    const loggedIn = isLoggedIn(req, 'owner');
+    res.json({ loggedIn, mustChange: loggedIn && password.isTemporary(db, 'owner') });
   });
 
-  /** Troca de senha: obrigatória no primeiro acesso, e disponível a qualquer momento. */
+  /** Troca de senha do dono: obrigatória no primeiro acesso, e disponível a qualquer momento. */
   app.post('/api/admin/password', (req, res) => {
-    if (!isLoggedIn(req)) return res.status(401).json({ error: 'Faça login no painel.' });
+    if (!isLoggedIn(req, 'owner')) return res.status(401).json({ error: 'Faça login no painel.' });
     const current = String(req.body?.currentPassword || '');
     const next = String(req.body?.newPassword || '');
-    if (!password.verify(db, current, adminPassword)) return res.status(400).json({ error: 'Senha atual incorreta.' });
-    if (next.length < password.MIN_LENGTH) return res.status(400).json({ error: `A nova senha precisa ter pelo menos ${password.MIN_LENGTH} caracteres.` });
-    if (next === adminPassword) return res.status(400).json({ error: 'Escolha uma senha diferente da provisória.' });
-    password.change(db, next);
-    setSessionCookie(req, res); // sessões antigas (outros aparelhos) deixam de valer
+    if (!password.verify(db, 'owner', current)) return res.status(400).json({ error: 'Senha atual incorreta.' });
+    const problem = checkNewPassword(next);
+    if (problem) return res.status(400).json({ error: problem });
+    if (next === current) return res.status(400).json({ error: 'Escolha uma senha diferente da atual.' });
+    password.set(db, 'owner', next);
+    setSession(req, res, 'owner'); // sessões antigas (outros aparelhos) deixam de valer
+    res.json({ ok: true });
+  });
+
+  // ---------- Área do desenvolvedor (/dev) ----------
+
+  app.get('/api/dev/me', (req, res) => {
+    res.json({
+      setupDone: password.exists(db, 'dev'),
+      loggedIn: isLoggedIn(req, 'dev'),
+    });
+  });
+
+  /** Primeiro acesso: cria a senha do desenvolvedor usando o código do log do servidor. */
+  app.post('/api/dev/setup', (req, res) => {
+    if (password.exists(db, 'dev')) return res.status(409).json({ error: 'A área do desenvolvedor já foi configurada.' });
+    if (tooManyFails(req)) return res.status(429).json({ error: TOO_MANY });
+    if (!password.checkSetupCode(db, req.body?.code || '')) {
+      registerFail(req);
+      return res.status(400).json({ error: 'Código de instalação incorreto. Veja o log do servidor.' });
+    }
+    const next = String(req.body?.password || '');
+    const problem = checkNewPassword(next);
+    if (problem) return res.status(400).json({ error: problem });
+    password.set(db, 'dev', next);
+    password.consumeSetupCode(db);
+    setSession(req, res, 'dev');
+    res.json({ ok: true });
+  });
+
+  app.post('/api/dev/login', (req, res) => {
+    if (tooManyFails(req)) return res.status(429).json({ error: TOO_MANY });
+    if (!password.verify(db, 'dev', req.body?.password || '')) {
+      registerFail(req);
+      return res.status(401).json({ error: 'Senha incorreta.' });
+    }
+    setSession(req, res, 'dev');
+    res.json({ ok: true });
+  });
+
+  app.post('/api/dev/logout', (req, res) => {
+    clearSession(res, 'dev');
+    res.json({ ok: true });
+  });
+
+  app.get('/api/dev/status', requireDev, (req, res) => {
+    res.json({
+      ownerHasPassword: password.exists(db, 'owner'),
+      ownerTemporary: password.isTemporary(db, 'owner'),
+      businessName: getSettings(db).businessName,
+    });
+  });
+
+  /** Gera uma senha provisória para o dono (mostrada uma vez só). Derruba as sessões dele. */
+  app.post('/api/dev/owner-password', requireDev, (req, res) => {
+    const temp = password.generateTemporary();
+    password.set(db, 'owner', temp, { temporary: true });
+    res.json({ password: temp });
+  });
+
+  app.post('/api/dev/password', requireDev, (req, res) => {
+    const current = String(req.body?.currentPassword || '');
+    const next = String(req.body?.newPassword || '');
+    if (!password.verify(db, 'dev', current)) return res.status(400).json({ error: 'Senha atual incorreta.' });
+    const problem = checkNewPassword(next);
+    if (problem) return res.status(400).json({ error: problem });
+    password.set(db, 'dev', next);
+    setSession(req, res, 'dev');
     res.json({ ok: true });
   });
 

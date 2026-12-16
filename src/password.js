@@ -1,47 +1,88 @@
-// Senha do painel do dono.
-// - Quem publica o site define uma senha provisória (ADMIN_PASSWORD) e manda para o dono.
-// - No primeiro login o dono é obrigado a trocar por uma senha dele.
-// - A senha escolhida fica salva só como hash (scrypt) no banco; a provisória deixa de valer.
+// Senhas do site. Nada fica no código nem em variáveis de ambiente:
+// tudo é salvo no banco, só como hash (scrypt).
+//
+// Duas contas:
+// - 'dev'   : você (quem cuida do site). Criada no primeiro acesso a /dev com o
+//             código de instalação que aparece no log do servidor.
+// - 'owner' : o dono do estabelecimento. Você gera uma senha provisória em /dev
+//             e manda para ele; no primeiro login ele é obrigado a trocar.
 const crypto = require('node:crypto');
 const { getKv, setKv } = require('./db');
 
 const MIN_LENGTH = 6;
 
 function hash(password, salt = crypto.randomBytes(16).toString('hex')) {
-  return { salt, hash: crypto.scryptSync(password, salt, 64).toString('hex') };
+  return { salt, hash: crypto.scryptSync(String(password), salt, 64).toString('hex') };
 }
 
 function safeEqual(a, b) {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-/** true enquanto o dono ainda não trocou a senha provisória. */
-function mustChange(db) {
-  return !getKv(db, 'adminPassword');
+const saved = (db, who) => getKv(db, `password:${who}`);
+
+function exists(db, who) {
+  return !!saved(db, who);
+}
+
+/** Dono ainda está com a senha provisória? */
+function isTemporary(db, who) {
+  const s = saved(db, who);
+  return !!(s && s.temporary);
 }
 
 /** Versão da senha: muda a cada troca e derruba sessões antigas. */
-function version(db) {
-  return getKv(db, 'passwordVersion') || 0;
+function version(db, who) {
+  return getKv(db, `passwordVersion:${who}`) || 0;
 }
 
-function verify(db, password, tempPassword) {
-  const saved = getKv(db, 'adminPassword');
-  if (!saved) return safeEqual(String(password), String(tempPassword));
-  return safeEqual(hash(String(password), saved.salt).hash, saved.hash);
+function verify(db, who, password) {
+  const s = saved(db, who);
+  if (!s) return false;
+  return safeEqual(hash(password, s.salt).hash, s.hash);
 }
 
-function change(db, newPassword) {
-  setKv(db, 'adminPassword', hash(newPassword));
-  setKv(db, 'passwordVersion', version(db) + 1);
+function set(db, who, password, { temporary = false } = {}) {
+  setKv(db, `password:${who}`, { ...hash(password), temporary });
+  setKv(db, `passwordVersion:${who}`, version(db, who) + 1);
 }
 
-/** Volta a valer a senha provisória (o dono terá que trocar de novo). */
-function reset(db) {
-  setKv(db, 'adminPassword', null);
-  setKv(db, 'passwordVersion', version(db) + 1);
+function clear(db, who) {
+  setKv(db, `password:${who}`, null);
+  setKv(db, `passwordVersion:${who}`, version(db, who) + 1);
 }
 
-module.exports = { MIN_LENGTH, mustChange, version, verify, change, reset };
+/** Senha provisória fácil de digitar no celular (sem 0/O, 1/l/I). */
+function generateTemporary() {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = crypto.randomBytes(10);
+  let out = '';
+  for (let i = 0; i < 10; i++) out += chars[bytes[i] % chars.length];
+  return `${out.slice(0, 5)}-${out.slice(5)}`;
+}
+
+/** Código de instalação da área do desenvolvedor (mostrado no log do servidor). */
+function setupCode(db, { renew = false } = {}) {
+  let code = getKv(db, 'devSetupCode');
+  if (!code || renew) {
+    code = crypto.randomBytes(4).toString('hex').toUpperCase();
+    setKv(db, 'devSetupCode', code);
+  }
+  return code;
+}
+
+function checkSetupCode(db, code) {
+  const expected = getKv(db, 'devSetupCode');
+  return !!expected && safeEqual(String(code).trim().toUpperCase(), expected);
+}
+
+function consumeSetupCode(db) {
+  setKv(db, 'devSetupCode', null);
+}
+
+module.exports = {
+  MIN_LENGTH, exists, isTemporary, version, verify, set, clear,
+  generateTemporary, setupCode, checkSetupCode, consumeSetupCode,
+};
