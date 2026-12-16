@@ -1,0 +1,235 @@
+const path = require('node:path');
+const crypto = require('node:crypto');
+const express = require('express');
+const { getSettings, setKv, getSessionSecret } = require('./db');
+const { slotsForDate, isValidDate, addDays, nowLocal, toMinutes } = require('./slots');
+const google = require('./google');
+
+const COOKIE = 'agenda_admin';
+const SESSION_DAYS = 30;
+
+function createApp({ db, adminPassword, publicUrl }) {
+  const app = express();
+  app.set('trust proxy', true);
+  app.use(express.json({ limit: '50kb' }));
+  app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
+
+  const secret = getSessionSecret(db);
+  const sign = (value) => crypto.createHmac('sha256', secret).update(value).digest('base64url');
+
+  function makeSession() {
+    const exp = String(Date.now() + SESSION_DAYS * 864e5);
+    return `${exp}.${sign(exp)}`;
+  }
+
+  function isAdmin(req) {
+    const raw = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`));
+    if (!raw) return false;
+    const [exp, sig] = raw.slice(COOKIE.length + 1).split('.');
+    if (!exp || !sig || Number(exp) < Date.now()) return false;
+    const expected = sign(exp);
+    return sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+  }
+
+  function requireAdmin(req, res, next) {
+    if (!isAdmin(req)) return res.status(401).json({ error: 'Faça login no painel.' });
+    next();
+  }
+
+  const redirectUri = (req) => `${publicUrl || `${req.protocol}://${req.get('host')}`}/api/admin/google/callback`;
+
+  const bookedTimes = (date) => db.prepare("SELECT time FROM bookings WHERE date = ? AND status IN ('pending', 'confirmed')").all(date).map((r) => r.time);
+  const isBlocked = (date) => !!db.prepare('SELECT 1 FROM blocked_days WHERE date = ?').get(date);
+
+  function slotsFor(date, settings = getSettings(db)) {
+    return slotsForDate({ settings, dateStr: date, bookedTimes: bookedTimes(date), blocked: isBlocked(date) });
+  }
+
+  // ---------- Público ----------
+
+  app.get('/api/info', (req, res) => {
+    const s = getSettings(db);
+    res.json({ businessName: s.businessName, description: s.description, address: s.address, phone: s.phone, slotMinutes: s.slotMinutes });
+  });
+
+  /** Próximos dias com quantidade de horários livres (para a aba Horários). */
+  app.get('/api/days', (req, res) => {
+    const settings = getSettings(db);
+    const today = nowLocal().date;
+    const days = [];
+    for (let i = 0; i <= Number(settings.daysAhead); i++) {
+      const date = addDays(today, i);
+      const free = slotsFor(date, settings).filter((s) => s.available).length;
+      days.push({ date, free });
+    }
+    res.json({ days });
+  });
+
+  app.get('/api/slots', (req, res) => {
+    const { date } = req.query;
+    if (!isValidDate(date)) return res.status(400).json({ error: 'Data inválida.' });
+    res.json({ date, slots: slotsFor(date) });
+  });
+
+  app.post('/api/bookings', async (req, res) => {
+    const { date, time } = req.body || {};
+    const name = String(req.body?.name || '').trim().slice(0, 80);
+    const phone = String(req.body?.phone || '').trim().slice(0, 30);
+    const notes = String(req.body?.notes || '').trim().slice(0, 300);
+    if (!name || !phone) return res.status(400).json({ error: 'Informe nome e telefone.' });
+    if (!isValidDate(date)) return res.status(400).json({ error: 'Data inválida.' });
+
+    const settings = getSettings(db);
+    const slot = slotsFor(date, settings).find((s) => s.time === time);
+    if (!slot || !slot.available) return res.status(409).json({ error: 'Esse horário não está mais disponível. Escolha outro.' });
+
+    let id;
+    try {
+      const status = settings.requireApproval ? 'pending' : 'confirmed';
+      id = db.prepare('INSERT INTO bookings (date, time, name, phone, notes, status) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(date, time, name, phone, notes, status).lastInsertRowid;
+    } catch (err) {
+      if (String(err.message).includes('UNIQUE')) return res.status(409).json({ error: 'Esse horário acabou de ser reservado. Escolha outro.' });
+      throw err;
+    }
+    const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
+    await google.syncBooking(db, settings, booking);
+    res.status(201).json({ booking: { id: booking.id, date, time, name, status: booking.status } });
+  });
+
+  // ---------- Painel do dono ----------
+
+  app.post('/api/admin/login', (req, res) => {
+    const given = Buffer.from(String(req.body?.password || ''));
+    const expected = Buffer.from(adminPassword);
+    const ok = given.length === expected.length && crypto.timingSafeEqual(given, expected);
+    if (!ok) return res.status(401).json({ error: 'Senha incorreta.' });
+    const secure = req.secure ? '; Secure' : '';
+    res.setHeader('Set-Cookie', `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure}`);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/logout', (req, res) => {
+    res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/me', (req, res) => res.json({ loggedIn: isAdmin(req) }));
+
+  app.get('/api/admin/bookings', requireAdmin, (req, res) => {
+    const from = isValidDate(req.query.from) ? req.query.from : nowLocal().date;
+    const rows = db.prepare(`SELECT id, date, time, name, phone, notes, status, created_at, google_event_id IS NOT NULL AS synced
+      FROM bookings WHERE status IN ('pending', 'confirmed') AND date >= ? ORDER BY date, time`).all(from);
+    res.json({ bookings: rows.map((r) => ({ ...r, synced: !!r.synced })) });
+  });
+
+  const activeBooking = (id) => db.prepare("SELECT * FROM bookings WHERE id = ? AND status IN ('pending', 'confirmed')").get(Number(id));
+
+  /** Cancela (confirmada) ou recusa (pendente): o horário volta a ficar livre. */
+  app.delete('/api/admin/bookings/:id', requireAdmin, async (req, res) => {
+    const booking = activeBooking(req.params.id);
+    if (!booking) return res.status(404).json({ error: 'Reserva não encontrada.' });
+    const status = booking.status === 'pending' ? 'rejected' : 'cancelled';
+    db.prepare('UPDATE bookings SET status = ? WHERE id = ?').run(status, booking.id);
+    await google.removeBooking(db, booking);
+    res.json({ ok: true, status });
+  });
+
+  app.post('/api/admin/bookings/:id/accept', requireAdmin, async (req, res) => {
+    const booking = activeBooking(req.params.id);
+    if (!booking) return res.status(404).json({ error: 'Reserva não encontrada.' });
+    if (booking.status === 'pending') {
+      db.prepare("UPDATE bookings SET status = 'confirmed' WHERE id = ?").run(booking.id);
+      await google.updateBooking(db, getSettings(db), { ...booking, status: 'confirmed' });
+    }
+    res.json({ ok: true, status: 'confirmed' });
+  });
+
+  app.get('/api/admin/settings', requireAdmin, (req, res) => res.json({ settings: getSettings(db) }));
+
+  app.put('/api/admin/settings', requireAdmin, (req, res) => {
+    const input = req.body?.settings || {};
+    const current = getSettings(db);
+    const str = (v, max, fallback) => (typeof v === 'string' ? v.trim().slice(0, max) : fallback);
+    const int = (v, min, max, fallback) => (Number.isInteger(Number(v)) && Number(v) >= min && Number(v) <= max ? Number(v) : fallback);
+    const time = (v) => (typeof v === 'string' && (v === '' || toMinutes(v) != null) ? v : '');
+    const weekly = {};
+    for (let d = 0; d < 7; d++) {
+      const day = input.weekly?.[d] || current.weekly[d];
+      weekly[d] = { open: !!day.open, start: time(day.start), end: time(day.end), breakStart: time(day.breakStart), breakEnd: time(day.breakEnd) };
+    }
+    const next = {
+      businessName: str(input.businessName, 80, current.businessName) || current.businessName,
+      description: str(input.description, 300, current.description),
+      address: str(input.address, 150, current.address),
+      phone: str(input.phone, 30, current.phone),
+      slotMinutes: int(input.slotMinutes, 5, 480, current.slotMinutes),
+      daysAhead: int(input.daysAhead, 1, 180, current.daysAhead),
+      minNoticeMinutes: int(input.minNoticeMinutes, 0, 10080, current.minNoticeMinutes),
+      requireApproval: typeof input.requireApproval === 'boolean' ? input.requireApproval : current.requireApproval,
+      weekly,
+    };
+    setKv(db, 'settings', next);
+    res.json({ settings: next });
+  });
+
+  app.get('/api/admin/blocked', requireAdmin, (req, res) => {
+    res.json({ blocked: db.prepare('SELECT date, reason FROM blocked_days WHERE date >= ? ORDER BY date').all(nowLocal().date) });
+  });
+
+  app.post('/api/admin/blocked', requireAdmin, (req, res) => {
+    const { date } = req.body || {};
+    if (!isValidDate(date)) return res.status(400).json({ error: 'Data inválida.' });
+    const reason = String(req.body?.reason || '').trim().slice(0, 100);
+    db.prepare('INSERT INTO blocked_days (date, reason) VALUES (?, ?) ON CONFLICT(date) DO UPDATE SET reason = excluded.reason').run(date, reason);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/admin/blocked/:date', requireAdmin, (req, res) => {
+    db.prepare('DELETE FROM blocked_days WHERE date = ?').run(req.params.date);
+    res.json({ ok: true });
+  });
+
+  // ---------- Google Agenda ----------
+
+  app.get('/api/admin/google/status', requireAdmin, (req, res) => res.json(google.status(db)));
+
+  app.get('/api/admin/google/connect', requireAdmin, (req, res) => {
+    if (!google.status(db).configured) return res.redirect('/admin?google=nao-configurado');
+    res.redirect(google.authUrl(db, redirectUri(req)));
+  });
+
+  app.get('/api/admin/google/callback', requireAdmin, async (req, res) => {
+    if (req.query.error) return res.redirect('/admin?google=cancelado');
+    try {
+      await google.handleCallback(db, { code: String(req.query.code || ''), state: String(req.query.state || ''), redirectUri: redirectUri(req) });
+      res.redirect('/admin?google=conectado');
+    } catch (err) {
+      console.error(err.message);
+      res.redirect('/admin?google=erro');
+    }
+  });
+
+  app.post('/api/admin/google/disconnect', requireAdmin, (req, res) => {
+    google.disconnect(db);
+    res.json({ ok: true });
+  });
+
+  /** Reenvia ao Google as reservas futuras que ainda não estão na agenda. */
+  app.post('/api/admin/google/sync', requireAdmin, async (req, res) => {
+    const settings = getSettings(db);
+    const pending = db.prepare("SELECT * FROM bookings WHERE status IN ('pending', 'confirmed') AND google_event_id IS NULL AND date >= ?").all(nowLocal().date);
+    let ok = 0;
+    for (const b of pending) if (await google.syncBooking(db, settings, b)) ok++;
+    res.json({ synced: ok, pending: pending.length - ok });
+  });
+
+  app.use((err, req, res, next) => {
+    console.error(err);
+    res.status(500).json({ error: 'Erro interno. Tente novamente.' });
+  });
+
+  return app;
+}
+
+module.exports = { createApp };

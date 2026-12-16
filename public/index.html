@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agendamento</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="container">
+      <h1 id="biz-name">Agendamento</h1>
+      <p id="biz-desc"></p>
+      <nav class="tabs">
+        <button data-tab="inicio" class="active">Início</button>
+        <button data-tab="horarios">Horários</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="tab-inicio">
+      <div class="card">
+        <h2>Bem-vindo!</h2>
+        <p>Escolha o dia e o horário que preferir e faça sua reserva em poucos segundos.</p>
+        <p id="biz-contact" class="muted"></p>
+        <button class="btn" data-go="horarios">Ver horários disponíveis</button>
+      </div>
+    </section>
+
+    <section id="tab-horarios" class="hidden">
+      <div class="card">
+        <h2>Escolha o dia</h2>
+        <div class="days" id="days"></div>
+      </div>
+      <div class="card">
+        <h2 id="slots-title">Horários</h2>
+        <p id="slots-empty" class="muted hidden">Nenhum horário disponível neste dia.</p>
+        <div class="slots" id="slots"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal-bg hidden" id="modal">
+    <form class="modal" id="booking-form">
+      <h2 style="margin-top:0">Confirmar reserva</h2>
+      <p id="modal-when"></p>
+      <label for="f-name">Seu nome</label>
+      <input id="f-name" required maxlength="80" autocomplete="name">
+      <label for="f-phone">Telefone / WhatsApp</label>
+      <input id="f-phone" required maxlength="30" type="tel" autocomplete="tel" placeholder="(11) 99999-9999">
+      <label for="f-notes">Observação (opcional)</label>
+      <textarea id="f-notes" rows="2" maxlength="300"></textarea>
+      <div id="form-msg"></div>
+      <div class="row" style="margin-top:14px">
+        <button type="button" class="btn secondary" id="cancel">Voltar</button>
+        <button type="submit" class="btn" id="confirm">Reservar</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

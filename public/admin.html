@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#4f46e5">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <title>Painel do dono</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="container">
+      <h1>Painel do dono</h1>
+      <p>Gerencie reservas e horários de atendimento.</p>
+      <nav class="tabs hidden" id="nav">
+        <button data-tab="reservas" class="active">Reservas</button>
+        <button data-tab="expediente">Horários de atendimento</button>
+        <button data-tab="folgas">Folgas</button>
+        <button data-tab="google">Google Agenda</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="login" class="hidden">
+      <form class="card" id="login-form">
+        <h2>Entrar</h2>
+        <label for="password">Senha</label>
+        <input id="password" type="password" required autocomplete="current-password">
+        <div id="login-msg"></div>
+        <button class="btn" style="margin-top:12px">Entrar</button>
+      </form>
+    </section>
+
+    <section id="tab-reservas" class="hidden">
+      <div class="card">
+        <div class="row">
+          <h2 style="margin:0">Próximas reservas</h2>
+          <div style="flex:0"><button class="btn small secondary" id="logout">Sair</button></div>
+        </div>
+        <div id="bookings"></div>
+      </div>
+    </section>
+
+    <section id="tab-expediente" class="hidden">
+      <form class="card" id="settings-form">
+        <h2>Dados do estabelecimento</h2>
+        <label for="s-name">Nome</label>
+        <input id="s-name" maxlength="80" required>
+        <label for="s-desc">Descrição</label>
+        <input id="s-desc" maxlength="300">
+        <div class="row">
+          <div><label for="s-address">Endereço</label><input id="s-address" maxlength="150"></div>
+          <div><label for="s-phone">Telefone</label><input id="s-phone" maxlength="30"></div>
+        </div>
+
+        <h2 style="margin-top:24px">Regras de agendamento</h2>
+        <div class="row">
+          <div><label for="s-slot">Duração de cada horário (min)</label><input id="s-slot" type="number" min="5" max="480" required></div>
+          <div><label for="s-ahead">Dias abertos para reserva</label><input id="s-ahead" type="number" min="1" max="180" required></div>
+          <div><label for="s-notice">Antecedência mínima (min)</label><input id="s-notice" type="number" min="0" max="10080" required></div>
+        </div>
+
+        <label style="display:flex;gap:8px;align-items:center;font-weight:normal;margin-top:14px">
+          <input type="checkbox" id="s-approval" style="width:auto">
+          <span><strong>Aprovar reservas manualmente</strong><br><span class="muted">A reserva chega como pendente e você aceita ou recusa aqui no painel.</span></span>
+        </label>
+
+        <h2 style="margin-top:24px">Expediente da semana</h2>
+        <div class="week-wrap">
+          <table class="week">
+            <thead><tr class="muted"><td>Dia</td><td>Abre?</td><td>Início</td><td>Fim</td><td>Pausa de</td><td>até</td></tr></thead>
+            <tbody id="week"></tbody>
+          </table>
+        </div>
+        <div id="settings-msg"></div>
+        <button class="btn" style="margin-top:12px">Salvar</button>
+      </form>
+    </section>
+
+    <section id="tab-folgas" class="hidden">
+      <form class="card" id="block-form">
+        <h2>Fechar um dia</h2>
+        <p class="muted">Feriados, folgas ou férias: o dia fica sem horários no site.</p>
+        <div class="row">
+          <div><label for="b-date">Data</label><input id="b-date" type="date" required></div>
+          <div><label for="b-reason">Motivo (opcional)</label><input id="b-reason" maxlength="100"></div>
+        </div>
+        <button class="btn" style="margin-top:12px">Fechar dia</button>
+      </form>
+      <div class="card">
+        <h2>Dias fechados</h2>
+        <div id="blocked"></div>
+      </div>
+    </section>
+
+    <section id="tab-google" class="hidden">
+      <div class="card">
+        <h2>Google Agenda</h2>
+        <div id="google-msg"></div>
+        <div id="google-status"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/admin.js"></script>
+</body>
+</html>
