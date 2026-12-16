@@ -7,8 +7,10 @@ Site de agendamento de horários. O cliente escolhe um dia e um horário livre n
 **Site do cliente** (`/`)
 - Aba **Início** com nome, descrição, endereço e telefone do estabelecimento.
 - Aba **Horários** com os próximos dias e os horários livres de cada dia. Horários ocupados ou que já passaram aparecem riscados.
-- Reserva com nome, telefone e observação. Dois clientes nunca conseguem reservar o mesmo horário.
-- Aba **Minha conta** (opcional): o cliente cria conta com nome, telefone e senha, entra pelo telefone, vê o histórico em **Minhas reservas** e cancela as próximas. Logado, ele reserva sem digitar os dados de novo. Quem não quiser conta continua reservando só com nome e telefone.
+- **É preciso ter conta para reservar**, assim o dono sempre sabe quem é quem. Se o cliente escolher um horário sem estar logado, o site pede para entrar ou criar conta e depois volta para o mesmo horário.
+- Aba **Minha conta**: cadastro com nome, telefone, e-mail e senha; login pelo telefone ou e-mail; **Minhas reservas** com histórico e botão para cancelar as próximas.
+- **Esqueci minha senha**: o cliente recebe por e-mail um link (válido por 1 hora) para criar uma senha nova.
+- Dois clientes nunca conseguem reservar o mesmo horário.
 
 **Painel do dono** (`/admin`, protegido por senha)
 - **Reservas**: lista das próximas reservas, com botões para cancelar, aceitar ou recusar, ligar e avisar o cliente pelo WhatsApp.
@@ -59,9 +61,22 @@ Nenhuma senha fica no código nem no GitHub. Elas são criadas dentro do própri
 3. O dono pode trocar a senha quando quiser no botão **Trocar senha**; ao trocar, os outros aparelhos dele são desconectados.
 4. Se o dono esquecer a senha, gere uma nova provisória em `/dev`.
 
+**Senha dos clientes**: o cliente usa o botão **Esqueci minha senha** e recebe um link por e-mail. Para isso funcionar, configure em `/dev` a conta de e-mail que vai mandar as mensagens (veja abaixo). Se o cliente não tiver acesso ao e-mail, o dono ainda pode gerar uma senha provisória na aba **Clientes** do painel.
+
 **Esqueceu a sua senha do `/dev`?** Reinicie o servidor uma vez com `DEV_RESET=true`: um novo código de instalação aparece no log. Depois remova essa variável.
 
 Depois de 10 senhas erradas, o site bloqueia novas tentativas daquele endereço por 15 minutos.
+
+## E-mail de recuperação de senha
+
+Em `/dev`, no quadro **E-mail de recuperação de senha**:
+
+1. Escolha o provedor (Gmail, Outlook ou outro SMTP).
+2. Digite o e-mail que vai enviar as mensagens (de preferência um e-mail do estabelecimento).
+3. No Gmail, use uma **senha de app**, não a senha normal: ative a verificação em duas etapas na conta Google e crie a senha em https://myaccount.google.com/apppasswords.
+4. Clique em **Salvar** e depois em **Enviar teste** para conferir.
+
+A senha do e-mail fica salva no banco do servidor (nunca no código) e não aparece mais na tela depois de salva.
 
 ## Conectar ao Google Agenda
 
@@ -100,6 +115,7 @@ Qualquer serviço que rode Node.js com um disco persistente serve. Exemplo com o
 - `src/slots.js`: cálculo dos horários livres.
 - `src/google.js`: login com Google (OAuth) e criação/remoção de eventos.
 - `src/password.js`: senhas do desenvolvedor e do dono (hash scrypt).
-- `src/clients.js`: contas de cliente e "Minhas reservas".
+- `src/clients.js`: contas de cliente, "Minhas reservas" e recuperação de senha.
+- `src/mail.js`: envio de e-mails (configurado em `/dev`).
 - `src/db.js`: banco SQLite (nativo do Node, sem instalar nada).
 - `public/`: páginas do site (`index.html`), do painel do dono (`admin.html`) e da área do desenvolvedor (`dev.html`).

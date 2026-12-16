@@ -60,6 +60,36 @@
         </div>
       </div>
 
+      <form class="card" id="email-form">
+        <h2>E-mail de recuperação de senha</h2>
+        <p class="muted">Conta de e-mail que o site usa para mandar o link de "Esqueci minha senha" aos clientes.</p>
+        <p id="email-status"></p>
+        <label for="em-provider">Provedor</label>
+        <select id="em-provider">
+          <option value="gmail">Gmail</option>
+          <option value="outlook">Outlook / Hotmail</option>
+          <option value="outro">Outro (SMTP)</option>
+        </select>
+        <div id="em-custom" class="row hidden">
+          <div><label for="em-host">Servidor SMTP</label><input id="em-host" placeholder="smtp.exemplo.com"></div>
+          <div style="flex:0 0 110px"><label for="em-port">Porta</label><input id="em-port" type="number" value="587"></div>
+        </div>
+        <label for="em-user">E-mail</label>
+        <input id="em-user" type="email" required autocomplete="off">
+        <label for="em-pass">Senha de app</label>
+        <input id="em-pass" type="password" autocomplete="new-password" placeholder="deixe em branco para manter a atual">
+        <p class="muted" style="font-size:.9rem;margin:6px 0 0">No Gmail, use uma <strong>senha de app</strong>, não a sua senha normal: ative a verificação em duas etapas e crie a senha em
+          <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>.</p>
+        <label for="em-from">Nome do remetente</label>
+        <input id="em-from" maxlength="80" placeholder="Ex.: Barbearia do João">
+        <div id="email-msg"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn">Salvar</button>
+          <button type="button" class="btn secondary" id="em-test">Enviar teste</button>
+          <button type="button" class="btn danger hidden" id="em-remove">Remover</button>
+        </div>
+      </form>
+
       <form class="card" id="pw-form">
         <h2>Trocar minha senha</h2>
         <label for="pw-current">Senha atual</label>

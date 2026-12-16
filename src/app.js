@@ -4,6 +4,7 @@ const express = require('express');
 const { getSettings, setKv, getSessionSecret } = require('./db');
 const { slotsForDate, isValidDate, addDays, nowLocal, toMinutes } = require('./slots');
 const google = require('./google');
+const mail = require('./mail');
 const password = require('./password');
 const { mountClientRoutes } = require('./clients');
 
@@ -74,7 +75,7 @@ function createApp({ db, publicUrl }) {
     return null;
   }
 
-  const redirectUri = (req) => `${publicUrl || `${req.protocol}://${req.get('host')}`}/api/admin/google/callback`;
+  const redirectUri = (req) => `${baseUrl(req)}/api/admin/google/callback`;
 
   const bookedTimes = (date) => db.prepare("SELECT time FROM bookings WHERE date = ? AND status IN ('pending', 'confirmed')").all(date).map((r) => r.time);
   const isBlocked = (date) => !!db.prepare('SELECT 1 FROM blocked_days WHERE date = ?').get(date);
@@ -83,7 +84,8 @@ function createApp({ db, publicUrl }) {
     return slotsForDate({ settings, dateStr: date, bookedTimes: bookedTimes(date), blocked: isBlocked(date) });
   }
 
-  const { currentClient } = mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY, requireAdmin });
+  const baseUrl = (req) => publicUrl || `${req.protocol}://${req.get('host')}`;
+  const { currentClient } = mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY, requireAdmin, baseUrl });
 
   // ---------- Público ----------
 
@@ -113,12 +115,12 @@ function createApp({ db, publicUrl }) {
 
   app.post('/api/bookings', async (req, res) => {
     const { date, time } = req.body || {};
-    // Logado: usa os dados da conta. Sem conta: nome e telefone do formulário.
+    // É preciso ter conta: nome e telefone vêm da conta do cliente.
     const client = currentClient(req);
-    const name = client ? client.name : String(req.body?.name || '').trim().slice(0, 80);
-    const phone = client ? client.phone : String(req.body?.phone || '').trim().slice(0, 30);
+    if (!client) return res.status(401).json({ error: 'Entre ou crie sua conta para reservar.', needLogin: true });
+    if (client.temporary) return res.status(403).json({ error: 'Crie uma nova senha na aba Minha conta antes de reservar.', mustChange: true });
+    const { name, phone } = client;
     const notes = String(req.body?.notes || '').trim().slice(0, 300);
-    if (!name || !phone) return res.status(400).json({ error: 'Informe nome e telefone.' });
     if (!isValidDate(date)) return res.status(400).json({ error: 'Data inválida.' });
 
     const settings = getSettings(db);
@@ -129,7 +131,7 @@ function createApp({ db, publicUrl }) {
     try {
       const status = settings.requireApproval ? 'pending' : 'confirmed';
       id = db.prepare('INSERT INTO bookings (date, time, name, phone, notes, status, client_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(date, time, name, phone, notes, status, client ? client.id : null).lastInsertRowid;
+        .run(date, time, name, phone, notes, status, client.id).lastInsertRowid;
     } catch (err) {
       if (String(err.message).includes('UNIQUE')) return res.status(409).json({ error: 'Esse horário acabou de ser reservado. Escolha outro.' });
       throw err;
@@ -230,6 +232,34 @@ function createApp({ db, publicUrl }) {
     const temp = password.generateTemporary();
     password.set(db, 'owner', temp, { temporary: true });
     res.json({ password: temp });
+  });
+
+  // E-mail usado para mandar links de recuperação de senha aos clientes.
+  app.get('/api/dev/email', requireDev, (req, res) => res.json(mail.publicConfig(db)));
+
+  app.put('/api/dev/email', requireDev, (req, res) => {
+    try {
+      mail.saveConfig(db, req.body || {});
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+    res.json(mail.publicConfig(db));
+  });
+
+  app.delete('/api/dev/email', requireDev, (req, res) => {
+    mail.clearConfig(db);
+    res.json(mail.publicConfig(db));
+  });
+
+  app.post('/api/dev/email/test', requireDev, async (req, res) => {
+    const to = String(req.body?.to || '').trim();
+    if (!to) return res.status(400).json({ error: 'Informe o e-mail de destino.' });
+    try {
+      await mail.send(db, { to, subject: 'Teste do site de agendamento', text: 'Funcionou! O site já consegue enviar e-mails de recuperação de senha.' });
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(502).json({ error: `Falha ao enviar: ${err.message}` });
+    }
   });
 
   app.post('/api/dev/password', requireDev, (req, res) => {

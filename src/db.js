@@ -51,11 +51,18 @@ function openDb(file) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
       phone TEXT NOT NULL UNIQUE,
+      email TEXT,
       salt TEXT NOT NULL,
       hash TEXT NOT NULL,
       temporary INTEGER NOT NULL DEFAULT 0,
       version INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS password_resets (
+      token_hash TEXT PRIMARY KEY,
+      client_id INTEGER NOT NULL REFERENCES clients(id),
+      expires_at INTEGER NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS blocked_days (
       date TEXT PRIMARY KEY,
@@ -65,6 +72,9 @@ function openDb(file) {
   // Bancos criados antes das contas de cliente.
   const cols = db.prepare('PRAGMA table_info(bookings)').all().map((c) => c.name);
   if (!cols.includes('client_id')) db.exec('ALTER TABLE bookings ADD COLUMN client_id INTEGER REFERENCES clients(id)');
+  const clientCols = db.prepare('PRAGMA table_info(clients)').all().map((c) => c.name);
+  if (!clientCols.includes('email')) db.exec('ALTER TABLE clients ADD COLUMN email TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS clients_email_unique ON clients(email) WHERE email IS NOT NULL');
   return db;
 }
 

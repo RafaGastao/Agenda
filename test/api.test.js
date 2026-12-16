@@ -56,28 +56,42 @@ async function firstFreeSlot(call) {
   return { date: day.date, time: slots.filter((s) => s.available).at(-1).time };
 }
 
+/** Cria uma conta de cliente (e já fica logado nesse "aparelho"). */
+let seq = 0;
+async function registerClient(call, name = 'Ana') {
+  seq++;
+  const phone = `1199999${String(seq).padStart(4, '0')}`;
+  const r = await call('POST', '/api/client/register', { name, phone, email: `cliente${seq}@exemplo.com`, password: 'senha123' });
+  return { ...r.body.client, phone, email: `cliente${seq}@exemplo.com` };
+}
+
 test('cliente reserva e o horário deixa de aparecer livre', async (t) => {
-  const { db, server, call } = await start();
+  const { server, call, newClient } = await start();
   t.after(() => server.close());
   const { date, time } = await firstFreeSlot(call);
+  await registerClient(call, 'Ana');
 
-  const ok = await call('POST', '/api/bookings', { date, time, name: 'Ana', phone: '11999999999' });
+  const ok = await call('POST', '/api/bookings', { date, time });
   assert.equal(ok.status, 201);
   assert.equal(ok.body.booking.status, 'confirmed');
+  assert.equal(ok.body.booking.name, 'Ana');
 
-  const again = await call('POST', '/api/bookings', { date, time, name: 'Bia', phone: '11888888888' });
+  const bia = newClient();
+  await registerClient(bia, 'Bia');
+  const again = await bia('POST', '/api/bookings', { date, time });
   assert.equal(again.status, 409);
 
   const { body } = await call('GET', `/api/slots?date=${date}`);
   assert.equal(body.slots.find((s) => s.time === time).available, false);
 });
 
-test('reserva exige nome e telefone', async (t) => {
-  const { db, server, call } = await start();
+test('é preciso ter conta para reservar', async (t) => {
+  const { server, call } = await start();
   t.after(() => server.close());
   const { date, time } = await firstFreeSlot(call);
-  const res = await call('POST', '/api/bookings', { date, time, name: '', phone: '' });
-  assert.equal(res.status, 400);
+  const res = await call('POST', '/api/bookings', { date, time, name: 'Sem Conta', phone: '11977770000' });
+  assert.equal(res.status, 401);
+  assert.equal(res.body.needLogin, true);
 });
 
 test('painel exige login', async (t) => {
@@ -164,14 +178,16 @@ test('trocar a senha derruba o login em outros aparelhos', async (t) => {
 });
 
 test('aprovação manual: reserva fica pendente, dono aceita ou recusa', async (t) => {
-  const { db, server, call } = await start();
+  const { db, server, call, newClient } = await start();
   t.after(() => server.close());
   await login(db, call);
   const { body: { settings } } = await call('GET', '/api/admin/settings');
   await call('PUT', '/api/admin/settings', { settings: { ...settings, requireApproval: true } });
 
   const { date, time } = await firstFreeSlot(call);
-  const created = await call('POST', '/api/bookings', { date, time, name: 'Ana', phone: '11999999999' });
+  const cli = newClient();
+  await registerClient(cli, 'Ana');
+  const created = await cli('POST', '/api/bookings', { date, time });
   assert.equal(created.body.booking.status, 'pending');
 
   // Pendente já segura o horário.
@@ -211,11 +227,14 @@ test('Google Agenda: mostra como não configurado sem credenciais', async (t) =>
 test('conta do cliente: cadastro, reserva vinculada, minhas reservas e cancelar', async (t) => {
   const { server, call, newClient } = await start();
   t.after(() => server.close());
-  assert.equal((await call('POST', '/api/client/register', { name: 'Ana', phone: '123', password: 'senha123' })).status, 400);
-  const reg = await call('POST', '/api/client/register', { name: 'Ana', phone: '(11) 99999-0000', password: 'senha123' });
+  assert.equal((await call('POST', '/api/client/register', { name: 'Ana', phone: '123', email: 'ana@exemplo.com', password: 'senha123' })).status, 400);
+  assert.equal((await call('POST', '/api/client/register', { name: 'Ana', phone: '11999990000', email: 'sem-arroba', password: 'senha123' })).status, 400);
+  const reg = await call('POST', '/api/client/register', { name: 'Ana', phone: '(11) 99999-0000', email: 'Ana@Exemplo.com', password: 'senha123' });
   assert.equal(reg.status, 201);
   assert.equal(reg.body.client.phone, '11999990000');
-  assert.equal((await newClient()('POST', '/api/client/register', { name: 'Outra', phone: '11 99999-0000', password: 'senha123' })).status, 409);
+  assert.equal(reg.body.client.email, 'ana@exemplo.com');
+  assert.equal((await newClient()('POST', '/api/client/register', { name: 'Outra', phone: '11 99999-0000', email: 'outra@exemplo.com', password: 'senha123' })).status, 409);
+  assert.equal((await newClient()('POST', '/api/client/register', { name: 'Outra', phone: '11 98888-0000', email: 'ana@exemplo.com', password: 'senha123' })).status, 409);
 
   // Logado, a reserva usa os dados da conta.
   const { date, time } = await firstFreeSlot(call);
@@ -229,7 +248,7 @@ test('conta do cliente: cadastro, reserva vinculada, minhas reservas e cancelar'
 
   // Outra pessoa não cancela a reserva da Ana.
   const other = newClient();
-  await other('POST', '/api/client/register', { name: 'Bia', phone: '11888880000', password: 'senha123' });
+  await registerClient(other, 'Bia');
   assert.equal((await other('DELETE', `/api/client/bookings/${booked.body.booking.id}`)).status, 404);
 
   assert.equal((await call('DELETE', `/api/client/bookings/${booked.body.booking.id}`)).status, 200);
@@ -237,37 +256,70 @@ test('conta do cliente: cadastro, reserva vinculada, minhas reservas e cancelar'
   assert.equal(body.slots.find((s) => s.time === time).available, true);
   assert.equal((await call('GET', '/api/client/bookings')).body.bookings[0].status, 'cancelled');
 
-  // Login com telefone em outro formato.
+  // Login com telefone em outro formato ou com e-mail.
   const again = newClient();
-  assert.equal((await again('POST', '/api/client/login', { phone: '11999990000', password: 'errada' })).status, 401);
-  assert.equal((await again('POST', '/api/client/login', { phone: '(11) 99999-0000', password: 'senha123' })).status, 200);
-});
-
-test('reservar sem conta continua funcionando', async (t) => {
-  const { server, call } = await start();
-  t.after(() => server.close());
-  const { date, time } = await firstFreeSlot(call);
-  const res = await call('POST', '/api/bookings', { date, time, name: 'Sem Conta', phone: '11977770000' });
-  assert.equal(res.status, 201);
-  assert.equal((await call('GET', '/api/client/bookings')).status, 401);
+  assert.equal((await again('POST', '/api/client/login', { login: '11999990000', password: 'errada' })).status, 401);
+  assert.equal((await again('POST', '/api/client/login', { login: '(11) 99999-0000', password: 'senha123' })).status, 200);
+  assert.equal((await newClient()('POST', '/api/client/login', { login: 'ANA@exemplo.com', password: 'senha123' })).status, 200);
 });
 
 test('dono gera senha provisória para cliente que esqueceu', async (t) => {
   const { db, server, call, newClient } = await start();
   t.after(() => server.close());
   const cli = newClient();
-  const reg = await cli('POST', '/api/client/register', { name: 'Ana', phone: '11999990000', password: 'senha123' });
+  const ana = await registerClient(cli, 'Ana');
   await login(db, call);
   const list = await call('GET', '/api/admin/clients');
   assert.equal(list.body.clients[0].name, 'Ana');
-  const { body: { password: temp } } = await call('POST', `/api/admin/clients/${reg.body.client.id}/temp-password`);
+  const { body: { password: temp } } = await call('POST', `/api/admin/clients/${ana.id}/temp-password`);
 
   // Sessão antiga cai; senha antiga não vale; provisória exige troca.
   assert.equal((await cli('GET', '/api/client/bookings')).status, 401);
-  assert.equal((await cli('POST', '/api/client/login', { phone: '11999990000', password: 'senha123' })).status, 401);
-  const r = await cli('POST', '/api/client/login', { phone: '11999990000', password: temp });
+  assert.equal((await cli('POST', '/api/client/login', { login: ana.phone, password: 'senha123' })).status, 401);
+  const r = await cli('POST', '/api/client/login', { login: ana.phone, password: temp });
   assert.equal(r.body.client.mustChange, true);
   assert.equal((await cli('GET', '/api/client/bookings')).status, 403);
   assert.equal((await cli('POST', '/api/client/password', { currentPassword: temp, newPassword: 'novasenha' })).status, 200);
   assert.equal((await cli('GET', '/api/client/bookings')).status, 200);
+});
+
+test('esqueci minha senha: link por e-mail cria nova senha', async (t) => {
+  const { db, server, call, newClient } = await start();
+  t.after(() => server.close());
+  const mail = require('../src/mail');
+  const sent = [];
+  mail.setTransportFactory(() => ({ sendMail: async (m) => { sent.push(m); } }));
+  t.after(() => mail.setTransportFactory(null));
+
+  const cli = newClient();
+  const ana = await registerClient(cli, 'Ana');
+
+  // Sem e-mail configurado no /dev, avisa para falar com o estabelecimento.
+  assert.equal((await newClient()('POST', '/api/client/forgot', { email: ana.email })).status, 503);
+
+  // Desenvolvedor configura o e-mail.
+  await call('POST', '/api/dev/setup', { code: password.setupCode(db), password: 'senhadev' });
+  assert.equal((await call('PUT', '/api/dev/email', { provider: 'gmail', user: 'loja@gmail.com', pass: 'abcd efgh ijkl mnop' })).status, 200);
+  const cfg = await call('GET', '/api/dev/email');
+  assert.equal(cfg.body.host, 'smtp.gmail.com');
+  assert.equal(cfg.body.pass, undefined); // senha nunca volta para a tela
+
+  // E-mail desconhecido: mesma resposta, nenhum envio.
+  const anon = newClient();
+  assert.equal((await anon('POST', '/api/client/forgot', { email: 'ninguem@exemplo.com' })).status, 200);
+  assert.equal(sent.length, 0);
+
+  assert.equal((await anon('POST', '/api/client/forgot', { email: ana.email })).status, 200);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, ana.email);
+  const token = sent[0].text.match(/token=([\w-]+)/)[1];
+
+  assert.equal((await anon('POST', '/api/client/reset', { token: 'falso', newPassword: 'novasenha' })).status, 400);
+  const reset = await anon('POST', '/api/client/reset', { token, newPassword: 'novasenha' });
+  assert.equal(reset.status, 200);
+  // Já fica logado; link não vale de novo; sessão antiga caiu; senha nova funciona.
+  assert.equal((await anon('GET', '/api/client/bookings')).status, 200);
+  assert.equal((await anon('POST', '/api/client/reset', { token, newPassword: 'outrasenha' })).status, 400);
+  assert.equal((await cli('GET', '/api/client/bookings')).status, 401);
+  assert.equal((await newClient()('POST', '/api/client/login', { login: ana.email, password: 'novasenha' })).status, 200);
 });

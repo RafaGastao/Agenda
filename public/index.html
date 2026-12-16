@@ -45,21 +45,34 @@
       <div id="acc-guest">
         <form class="card" id="login-form">
           <h2>Entrar</h2>
-          <label for="l-phone">Telefone / WhatsApp</label>
-          <input id="l-phone" type="tel" required autocomplete="tel" placeholder="(11) 99999-9999">
+          <label for="l-login">Telefone ou e-mail</label>
+          <input id="l-login" required autocomplete="username" placeholder="(11) 99999-9999 ou voce@email.com">
           <label for="l-pw">Senha</label>
           <input id="l-pw" type="password" required autocomplete="current-password">
           <div id="login-msg"></div>
           <button class="btn" style="margin-top:12px">Entrar</button>
-          <p class="muted" style="margin-bottom:0">Esqueceu a senha? Fale com o estabelecimento para receber uma senha provisória.</p>
+          <p style="margin-bottom:0"><a href="#" id="open-forgot">Esqueci minha senha</a></p>
+        </form>
+        <form class="card hidden" id="forgot-form">
+          <h2>Esqueci minha senha</h2>
+          <p class="muted">Digite o e-mail da sua conta. Vamos mandar um link para você criar uma nova senha.</p>
+          <label for="fg-email">E-mail</label>
+          <input id="fg-email" type="email" required autocomplete="email">
+          <div id="forgot-msg"></div>
+          <div class="row" style="margin-top:12px">
+            <button type="button" class="btn secondary" id="close-forgot">Voltar</button>
+            <button class="btn">Enviar link</button>
+          </div>
         </form>
         <form class="card" id="register-form">
           <h2>Criar conta</h2>
-          <p class="muted">Com uma conta você vê e cancela suas reservas e não precisa digitar seus dados toda vez. Se preferir, também dá para reservar sem conta.</p>
+          <p class="muted">Para reservar é preciso ter uma conta. Com ela você vê e cancela suas reservas e recupera a senha pelo e-mail se esquecer.</p>
           <label for="r-name">Nome</label>
           <input id="r-name" required maxlength="80" autocomplete="name">
           <label for="r-phone">Telefone / WhatsApp</label>
           <input id="r-phone" type="tel" required autocomplete="tel" placeholder="(11) 99999-9999">
+          <label for="r-email">E-mail</label>
+          <input id="r-email" type="email" required maxlength="120" autocomplete="email">
           <label for="r-pw">Senha (mínimo 6 caracteres)</label>
           <input id="r-pw" type="password" required minlength="6" autocomplete="new-password">
           <div id="register-msg"></div>
@@ -106,20 +119,22 @@
     <form class="modal" id="booking-form">
       <h2 style="margin-top:0">Confirmar reserva</h2>
       <p id="modal-when"></p>
-      <p id="as-client" class="muted hidden"></p>
-      <div id="guest-fields">
-        <label for="f-name">Seu nome</label>
-        <input id="f-name" required maxlength="80" autocomplete="name">
-        <label for="f-phone">Telefone / WhatsApp</label>
-        <input id="f-phone" required maxlength="30" type="tel" autocomplete="tel" placeholder="(11) 99999-9999">
-        <p class="muted" style="margin:8px 0 0;font-size:.9rem">Tem conta? <a href="#conta" id="go-login">Entre</a> para ver suas reservas depois.</p>
+      <div id="need-login" class="hidden">
+        <p>Para reservar, entre na sua conta ou crie uma. É rapidinho!</p>
+        <div class="row" style="margin-top:14px">
+          <button type="button" class="btn secondary" data-close>Voltar</button>
+          <button type="button" class="btn" id="go-login">Entrar ou criar conta</button>
+        </div>
       </div>
-      <label for="f-notes">Observação (opcional)</label>
-      <textarea id="f-notes" rows="2" maxlength="300"></textarea>
-      <div id="form-msg"></div>
-      <div class="row" style="margin-top:14px">
-        <button type="button" class="btn secondary" id="cancel">Voltar</button>
-        <button type="submit" class="btn" id="confirm">Reservar</button>
+      <div id="booking-fields">
+        <p id="as-client" class="muted"></p>
+        <label for="f-notes">Observação (opcional)</label>
+        <textarea id="f-notes" rows="2" maxlength="300"></textarea>
+        <div id="form-msg"></div>
+        <div class="row" style="margin-top:14px">
+          <button type="button" class="btn secondary" data-close>Voltar</button>
+          <button type="submit" class="btn" id="confirm">Reservar</button>
+        </div>
       </div>
     </form>
   </div>

@@ -5,6 +5,7 @@ const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', '
 
 let selectedDate = null;
 let client = null; // conta do cliente logado (ou null)
+let pendingTime = null; // horário escolhido antes de entrar na conta
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -93,23 +94,21 @@ function openModal(time) {
   selectedTime = time;
   $('#modal-when').innerHTML = `<strong>${formatLong(selectedDate)}</strong> às <strong>${time}</strong>`;
   $('#form-msg').innerHTML = '';
-  // Logado: não precisa digitar nome e telefone.
-  $('#guest-fields').classList.toggle('hidden', !!client);
-  $('#as-client').classList.toggle('hidden', !client);
-  if (client) $('#as-client').textContent = `Reservando como ${client.name} (${client.phone}).`;
-  $('#f-name').required = !client;
-  $('#f-phone').required = !client;
   $('#confirm').disabled = false;
-  $('#booking-form').classList.remove('done');
+  // Precisa estar logado (e sem senha provisória) para reservar.
+  const ready = client && !client.mustChange;
+  $('#need-login').classList.toggle('hidden', !!ready);
+  $('#booking-fields').classList.toggle('hidden', !ready);
+  if (ready) $('#as-client').textContent = `Reservando como ${client.name} (${client.phone}).`;
   $('#modal').classList.remove('hidden');
-  (client ? $('#f-notes') : $('#f-name')).focus();
+  if (ready) $('#f-notes').focus();
 }
 
 function closeModal() {
   $('#modal').classList.add('hidden');
 }
 
-$('#cancel').addEventListener('click', closeModal);
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeModal));
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
 
 $('#booking-form').addEventListener('submit', async (e) => {
@@ -123,15 +122,13 @@ $('#booking-form').addEventListener('submit', async (e) => {
       body: JSON.stringify({
         date: selectedDate,
         time: selectedTime,
-        name: client ? undefined : $('#f-name').value,
-        phone: client ? undefined : $('#f-phone').value,
         notes: $('#f-notes').value,
       }),
     });
     msg.innerHTML = booking.status === 'pending'
       ? '<div class="msg ok">Pedido enviado! Seu horário está reservado e aguarda a confirmação do estabelecimento.</div>'
       : '<div class="msg ok">Reserva confirmada! Te esperamos. 😊</div>';
-    if (client) msg.innerHTML += '<p class="muted">Você pode ver ou cancelar em "Minha conta".</p>';
+    msg.innerHTML += '<p class="muted">Você pode ver ou cancelar em "Minha conta".</p>';
     $('#f-notes').value = '';
     setTimeout(() => { closeModal(); loadDays(); }, 2500);
   } catch (err) {
@@ -162,6 +159,18 @@ const STATUS = {
   cancelled: ['Cancelada', 'muted'],
   rejected: ['Recusada', 'muted'],
 };
+
+/** Depois de entrar: volta para o horário que o cliente tinha escolhido. */
+function afterLogin() {
+  if (client && !client.mustChange && pendingTime) {
+    const time = pendingTime;
+    pendingTime = null;
+    showTab('horarios');
+    openModal(time);
+    return true;
+  }
+  return false;
+}
 
 function showAccountPart(part) {
   $('#acc-guest').classList.toggle('hidden', part !== 'guest');
@@ -215,12 +224,12 @@ $('#login-form').addEventListener('submit', async (e) => {
     ({ client } = await api('/api/client/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ phone: $('#l-phone').value, password: $('#l-pw').value }),
+      body: JSON.stringify({ login: $('#l-login').value, password: $('#l-pw').value }),
     }));
     if (client.mustChange) $('#c-current').value = $('#l-pw').value;
     $('#l-pw').value = '';
     await loadMe();
-    renderAccount();
+    if (!afterLogin()) renderAccount();
   } catch (err) {
     showMsg($('#login-msg'), err.message, false);
   }
@@ -232,11 +241,11 @@ $('#register-form').addEventListener('submit', async (e) => {
     await api('/api/client/register', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: $('#r-name').value, phone: $('#r-phone').value, password: $('#r-pw').value }),
+      body: JSON.stringify({ name: $('#r-name').value, phone: $('#r-phone').value, email: $('#r-email').value, password: $('#r-pw').value }),
     });
     $('#r-pw').value = '';
     await loadMe();
-    renderAccount();
+    if (!afterLogin()) renderAccount();
   } catch (err) {
     showMsg($('#register-msg'), err.message, false);
   }
@@ -253,7 +262,7 @@ $('#acc-pw').addEventListener('submit', async (e) => {
     $('#c-current').value = '';
     $('#c-new').value = '';
     await loadMe();
-    renderAccount();
+    if (!afterLogin()) renderAccount();
   } catch (err) {
     showMsg($('#acc-pw-msg'), err.message, false);
   }
@@ -266,10 +275,40 @@ $('#acc-logout').addEventListener('click', async () => {
   await loadMe();
   renderAccount();
 });
-$('#go-login').addEventListener('click', (e) => {
-  e.preventDefault();
+$('#go-login').addEventListener('click', () => {
+  pendingTime = selectedTime;
   closeModal();
   showTab('conta');
+});
+
+// Esqueci minha senha
+$('#open-forgot').addEventListener('click', (e) => {
+  e.preventDefault();
+  $('#login-form').classList.add('hidden');
+  $('#register-form').classList.add('hidden');
+  $('#forgot-form').classList.remove('hidden');
+  $('#forgot-msg').innerHTML = '';
+  $('#fg-email').focus();
+});
+
+$('#close-forgot').addEventListener('click', () => {
+  $('#forgot-form').classList.add('hidden');
+  $('#login-form').classList.remove('hidden');
+  $('#register-form').classList.remove('hidden');
+});
+
+$('#forgot-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api('/api/client/forgot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: $('#fg-email').value }),
+    });
+    showMsg($('#forgot-msg'), r.message, true);
+  } catch (err) {
+    showMsg($('#forgot-msg'), err.message, false);
+  }
 });
 
 loadInfo().catch(() => {});

@@ -253,7 +253,7 @@ async function loadClients() {
     <div class="list-item">
       <div>
         <strong>${esc(c.name)}</strong><br>
-        <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>
+        <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>${c.email ? ` · <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}
         <span class="muted"> · ${c.bookings} reserva(s) ativa(s)</span>
       </div>
       <button class="btn small secondary" data-temp="${c.id}">Senha provisória</button>

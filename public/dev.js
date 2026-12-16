@@ -31,6 +31,7 @@ async function loadHome() {
       : 'O dono já criou a senha dele. Gere uma nova provisória só se ele esquecer a senha.';
   $('#gen').textContent = st.ownerHasPassword ? 'Gerar nova senha provisória' : 'Gerar senha provisória';
   window.businessName = st.businessName;
+  loadEmail();
 }
 
 $('#gen').addEventListener('click', async () => {
@@ -88,6 +89,73 @@ $('#pw-form').addEventListener('submit', async (e) => {
   } catch (err) {
     showMsg($('#pw-msg'), err.message, false);
   }
+});
+
+// ---------- E-mail ----------
+
+async function loadEmail() {
+  const c = await api('/api/dev/email');
+  $('#email-status').innerHTML = c.configured
+    ? `✅ Configurado com <strong>${esc(c.user)}</strong>.`
+    : '⚠️ Ainda não configurado: o botão "Esqueci minha senha" dos clientes não funciona até você configurar.';
+  $('#em-remove').classList.toggle('hidden', !c.configured);
+  if (c.configured) {
+    $('#em-user').value = c.user;
+    $('#em-from').value = c.fromName || '';
+    const provider = c.host === 'smtp.gmail.com' ? 'gmail' : c.host === 'smtp-mail.outlook.com' ? 'outlook' : 'outro';
+    $('#em-provider').value = provider;
+    $('#em-host').value = c.host;
+    $('#em-port').value = c.port;
+    $('#em-custom').classList.toggle('hidden', provider !== 'outro');
+  }
+}
+
+$('#em-provider').addEventListener('change', () => {
+  $('#em-custom').classList.toggle('hidden', $('#em-provider').value !== 'outro');
+});
+
+$('#email-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const provider = $('#em-provider').value;
+  try {
+    await api('/api/dev/email', {
+      method: 'PUT',
+      body: JSON.stringify({
+        provider,
+        host: provider === 'outro' ? $('#em-host').value : '',
+        port: provider === 'outro' ? $('#em-port').value : '',
+        user: $('#em-user').value,
+        pass: $('#em-pass').value,
+        fromName: $('#em-from').value,
+      }),
+    });
+    $('#em-pass').value = '';
+    showMsg($('#email-msg'), 'Salvo! Clique em "Enviar teste" para conferir.', true);
+    loadEmail();
+  } catch (err) {
+    showMsg($('#email-msg'), err.message, false);
+  }
+});
+
+$('#em-test').addEventListener('click', async () => {
+  const to = prompt('Enviar e-mail de teste para:', $('#em-user').value);
+  if (!to) return;
+  $('#em-test').disabled = true;
+  try {
+    await api('/api/dev/email/test', { method: 'POST', body: JSON.stringify({ to }) });
+    showMsg($('#email-msg'), `E-mail de teste enviado para ${to}.`, true);
+  } catch (err) {
+    showMsg($('#email-msg'), err.message, false);
+  } finally {
+    $('#em-test').disabled = false;
+  }
+});
+
+$('#em-remove').addEventListener('click', async () => {
+  if (!confirm('Remover a configuração de e-mail?')) return;
+  await api('/api/dev/email', { method: 'DELETE' });
+  ['#em-user', '#em-pass', '#em-from'].forEach((id) => { $(id).value = ''; });
+  loadEmail();
 });
 
 (async () => {
