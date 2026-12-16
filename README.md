@@ -8,11 +8,13 @@ Site de agendamento de horários. O cliente escolhe um dia e um horário livre n
 - Aba **Início** com nome, descrição, endereço e telefone do estabelecimento.
 - Aba **Horários** com os próximos dias e os horários livres de cada dia. Horários ocupados ou que já passaram aparecem riscados.
 - Reserva com nome, telefone e observação. Dois clientes nunca conseguem reservar o mesmo horário.
+- Aba **Minha conta** (opcional): o cliente cria conta com nome, telefone e senha, entra pelo telefone, vê o histórico em **Minhas reservas** e cancela as próximas. Logado, ele reserva sem digitar os dados de novo. Quem não quiser conta continua reservando só com nome e telefone.
 
 **Painel do dono** (`/admin`, protegido por senha)
 - **Reservas**: lista das próximas reservas, com botões para cancelar, aceitar ou recusar, ligar e avisar o cliente pelo WhatsApp.
 - **Horários de atendimento**: dados do estabelecimento, duração de cada horário, antecedência mínima, quantos dias ficam abertos para reserva, expediente de cada dia da semana com pausa para almoço e a opção **Aprovar reservas manualmente**.
 - **Folgas**: fechar dias específicos (feriados, férias).
+- **Clientes**: lista de quem tem conta, com botão para gerar uma senha provisória (e mandar pelo WhatsApp) quando o cliente esquece a senha.
 - **Google Agenda**: botão **Conectar com Google**.
 - Dá para "instalar" o painel na tela inicial do celular (no navegador, "Adicionar à tela inicial").
 
@@ -98,5 +100,6 @@ Qualquer serviço que rode Node.js com um disco persistente serve. Exemplo com o
 - `src/slots.js`: cálculo dos horários livres.
 - `src/google.js`: login com Google (OAuth) e criação/remoção de eventos.
 - `src/password.js`: senhas do desenvolvedor e do dono (hash scrypt).
+- `src/clients.js`: contas de cliente e "Minhas reservas".
 - `src/db.js`: banco SQLite (nativo do Node, sem instalar nada).
 - `public/`: páginas do site (`index.html`), do painel do dono (`admin.html`) e da área do desenvolvedor (`dev.html`).

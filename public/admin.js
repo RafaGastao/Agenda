@@ -65,7 +65,7 @@ $('#pw-form').addEventListener('submit', async (e) => {
   }
 });
 
-const loaders = { reservas: loadBookings, expediente: loadSettings, folgas: loadBlocked, google: loadGoogle };
+const loaders = { reservas: loadBookings, expediente: loadSettings, folgas: loadBlocked, clientes: loadClients, google: loadGoogle };
 
 function showTab(name) {
   $('#nav').classList.remove('hidden');
@@ -236,6 +236,36 @@ $('#block-form').addEventListener('submit', async (e) => {
   $('#b-reason').value = '';
   loadBlocked();
 });
+
+// ---------- Clientes ----------
+
+function waNumber(phone) {
+  let digits = String(phone).replace(/\D/g, '');
+  if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
+  return digits;
+}
+
+async function loadClients() {
+  const { clients } = await api('/api/admin/clients');
+  const wrap = $('#clients');
+  if (!clients.length) { wrap.innerHTML = '<p class="muted">Nenhum cliente criou conta ainda.</p>'; return; }
+  wrap.innerHTML = clients.map((c) => `
+    <div class="list-item">
+      <div>
+        <strong>${esc(c.name)}</strong><br>
+        <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>
+        <span class="muted"> · ${c.bookings} reserva(s) ativa(s)</span>
+      </div>
+      <button class="btn small secondary" data-temp="${c.id}">Senha provisória</button>
+    </div>`).join('');
+  wrap.querySelectorAll('[data-temp]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (!confirm('Gerar uma senha provisória? A senha atual do cliente deixa de funcionar.')) return;
+    const r = await api(`/api/admin/clients/${btn.dataset.temp}/temp-password`, { method: 'POST' });
+    const text = `Olá, ${r.name}! Sua senha provisória para entrar no site de agendamento de ${bizName || 'nosso estabelecimento'} é: ${r.password}\nNo primeiro acesso você vai criar uma senha nova.\n${location.origin}/#conta`;
+    $('#client-msg').innerHTML = `<div class="msg ok">Senha provisória de ${esc(r.name)}: <strong style="font-family:monospace;font-size:1.1rem">${esc(r.password)}</strong><br>
+      <a href="https://wa.me/${waNumber(r.phone)}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a></div>`;
+  }));
+}
 
 // ---------- Google Agenda ----------
 

@@ -5,6 +5,7 @@ const { getSettings, setKv, getSessionSecret } = require('./db');
 const { slotsForDate, isValidDate, addDays, nowLocal, toMinutes } = require('./slots');
 const google = require('./google');
 const password = require('./password');
+const { mountClientRoutes } = require('./clients');
 
 const COOKIES = { owner: 'agenda_admin', dev: 'agenda_dev' };
 const SESSION_DAYS = 30;
@@ -82,6 +83,8 @@ function createApp({ db, publicUrl }) {
     return slotsForDate({ settings, dateStr: date, bookedTimes: bookedTimes(date), blocked: isBlocked(date) });
   }
 
+  const { currentClient } = mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY, requireAdmin });
+
   // ---------- Público ----------
 
   app.get('/api/info', (req, res) => {
@@ -110,8 +113,10 @@ function createApp({ db, publicUrl }) {
 
   app.post('/api/bookings', async (req, res) => {
     const { date, time } = req.body || {};
-    const name = String(req.body?.name || '').trim().slice(0, 80);
-    const phone = String(req.body?.phone || '').trim().slice(0, 30);
+    // Logado: usa os dados da conta. Sem conta: nome e telefone do formulário.
+    const client = currentClient(req);
+    const name = client ? client.name : String(req.body?.name || '').trim().slice(0, 80);
+    const phone = client ? client.phone : String(req.body?.phone || '').trim().slice(0, 30);
     const notes = String(req.body?.notes || '').trim().slice(0, 300);
     if (!name || !phone) return res.status(400).json({ error: 'Informe nome e telefone.' });
     if (!isValidDate(date)) return res.status(400).json({ error: 'Data inválida.' });
@@ -123,8 +128,8 @@ function createApp({ db, publicUrl }) {
     let id;
     try {
       const status = settings.requireApproval ? 'pending' : 'confirmed';
-      id = db.prepare('INSERT INTO bookings (date, time, name, phone, notes, status) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(date, time, name, phone, notes, status).lastInsertRowid;
+      id = db.prepare('INSERT INTO bookings (date, time, name, phone, notes, status, client_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(date, time, name, phone, notes, status, client ? client.id : null).lastInsertRowid;
     } catch (err) {
       if (String(err.message).includes('UNIQUE')) return res.status(409).json({ error: 'Esse horário acabou de ser reservado. Escolha outro.' });
       throw err;

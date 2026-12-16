@@ -83,6 +83,6 @@ function consumeSetupCode(db) {
 }
 
 module.exports = {
-  MIN_LENGTH, exists, isTemporary, version, verify, set, clear,
+  hash, safeEqual, MIN_LENGTH, exists, isTemporary, version, verify, set, clear,
   generateTemporary, setupCode, checkSetupCode, consumeSetupCode,
 };

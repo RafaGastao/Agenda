@@ -4,6 +4,13 @@ const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
 let selectedDate = null;
+let client = null; // conta do cliente logado (ou null)
+
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function showMsg(el, text, ok) {
+  el.innerHTML = `<div class="msg ${ok ? 'ok' : 'err'}">${esc(text)}</div>`;
+}
 let selectedTime = null;
 
 function parts(dateStr) {
@@ -27,6 +34,7 @@ function showTab(name) {
   document.querySelectorAll('nav.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('main > section').forEach((s) => s.classList.toggle('hidden', s.id !== `tab-${name}`));
   if (name === 'horarios') loadDays();
+  if (name === 'conta') renderAccount();
   history.replaceState(null, '', name === 'inicio' ? '/' : `#${name}`);
 }
 
@@ -85,10 +93,16 @@ function openModal(time) {
   selectedTime = time;
   $('#modal-when').innerHTML = `<strong>${formatLong(selectedDate)}</strong> às <strong>${time}</strong>`;
   $('#form-msg').innerHTML = '';
+  // Logado: não precisa digitar nome e telefone.
+  $('#guest-fields').classList.toggle('hidden', !!client);
+  $('#as-client').classList.toggle('hidden', !client);
+  if (client) $('#as-client').textContent = `Reservando como ${client.name} (${client.phone}).`;
+  $('#f-name').required = !client;
+  $('#f-phone').required = !client;
   $('#confirm').disabled = false;
   $('#booking-form').classList.remove('done');
   $('#modal').classList.remove('hidden');
-  $('#f-name').focus();
+  (client ? $('#f-notes') : $('#f-name')).focus();
 }
 
 function closeModal() {
@@ -109,14 +123,15 @@ $('#booking-form').addEventListener('submit', async (e) => {
       body: JSON.stringify({
         date: selectedDate,
         time: selectedTime,
-        name: $('#f-name').value,
-        phone: $('#f-phone').value,
+        name: client ? undefined : $('#f-name').value,
+        phone: client ? undefined : $('#f-phone').value,
         notes: $('#f-notes').value,
       }),
     });
     msg.innerHTML = booking.status === 'pending'
       ? '<div class="msg ok">Pedido enviado! Seu horário está reservado e aguarda a confirmação do estabelecimento.</div>'
       : '<div class="msg ok">Reserva confirmada! Te esperamos. 😊</div>';
+    if (client) msg.innerHTML += '<p class="muted">Você pode ver ou cancelar em "Minha conta".</p>';
     $('#f-notes').value = '';
     setTimeout(() => { closeModal(); loadDays(); }, 2500);
   } catch (err) {
@@ -130,5 +145,135 @@ $('#booking-form').addEventListener('submit', async (e) => {
   }
 });
 
+// ---------- Minha conta ----------
+
+async function loadMe() {
+  ({ client } = await api('/api/client/me'));
+  $('#tab-conta-btn').textContent = client ? `Minha conta (${client.name.split(' ')[0]})` : 'Minha conta';
+}
+
+function formatShort(dateStr) {
+  return new Date(`${dateStr}T12:00:00Z`).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+}
+
+const STATUS = {
+  pending: ['Aguardando confirmação', 'warn'],
+  confirmed: ['Confirmada', ''],
+  cancelled: ['Cancelada', 'muted'],
+  rejected: ['Recusada', 'muted'],
+};
+
+function showAccountPart(part) {
+  $('#acc-guest').classList.toggle('hidden', part !== 'guest');
+  $('#acc-pw').classList.toggle('hidden', part !== 'pw');
+  $('#acc-user').classList.toggle('hidden', part !== 'user');
+}
+
+function showPasswordForm(forced) {
+  showAccountPart('pw');
+  $('#acc-pw-intro').textContent = forced
+    ? 'Você entrou com uma senha provisória. Crie uma senha só sua para continuar.'
+    : 'Escolha uma nova senha.';
+  $('#acc-pw-cancel').classList.toggle('hidden', forced);
+  $('#acc-pw-msg').innerHTML = '';
+}
+
+async function renderAccount() {
+  if (!client) return showAccountPart('guest');
+  if (client.mustChange) return showPasswordForm(true);
+  showAccountPart('user');
+  $('#acc-hello').textContent = `Olá, ${client.name}!`;
+  $('#acc-phone').textContent = client.phone;
+  const { bookings } = await api('/api/client/bookings');
+  const wrap = $('#my-bookings');
+  if (!bookings.length) { wrap.innerHTML = '<p class="muted">Você ainda não tem reservas.</p>'; return; }
+  wrap.innerHTML = bookings.map((b) => {
+    const [label, cls] = STATUS[b.status] || [b.status, 'muted'];
+    return `<div class="list-item">
+      <div>
+        <strong>${formatShort(b.date)} às ${esc(b.time)}</strong><br>
+        <span class="badge ${cls}">${label}</span>
+        ${b.notes ? `<br><span class="muted">${esc(b.notes)}</span>` : ''}
+      </div>
+      ${b.canCancel ? `<button class="btn small danger" data-cancel="${b.id}">Cancelar</button>` : ''}
+    </div>`;
+  }).join('');
+  wrap.querySelectorAll('[data-cancel]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (!confirm('Cancelar esta reserva?')) return;
+    try {
+      await api(`/api/client/bookings/${btn.dataset.cancel}`, { method: 'DELETE' });
+    } catch (err) {
+      alert(err.message);
+    }
+    renderAccount();
+  }));
+}
+
+$('#login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    ({ client } = await api('/api/client/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ phone: $('#l-phone').value, password: $('#l-pw').value }),
+    }));
+    if (client.mustChange) $('#c-current').value = $('#l-pw').value;
+    $('#l-pw').value = '';
+    await loadMe();
+    renderAccount();
+  } catch (err) {
+    showMsg($('#login-msg'), err.message, false);
+  }
+});
+
+$('#register-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/client/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: $('#r-name').value, phone: $('#r-phone').value, password: $('#r-pw').value }),
+    });
+    $('#r-pw').value = '';
+    await loadMe();
+    renderAccount();
+  } catch (err) {
+    showMsg($('#register-msg'), err.message, false);
+  }
+});
+
+$('#acc-pw').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/client/password', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ currentPassword: $('#c-current').value, newPassword: $('#c-new').value }),
+    });
+    $('#c-current').value = '';
+    $('#c-new').value = '';
+    await loadMe();
+    renderAccount();
+  } catch (err) {
+    showMsg($('#acc-pw-msg'), err.message, false);
+  }
+});
+
+$('#acc-pw-cancel').addEventListener('click', () => renderAccount());
+$('#acc-open-pw').addEventListener('click', () => showPasswordForm(false));
+$('#acc-logout').addEventListener('click', async () => {
+  await api('/api/client/logout', { method: 'POST' });
+  await loadMe();
+  renderAccount();
+});
+$('#go-login').addEventListener('click', (e) => {
+  e.preventDefault();
+  closeModal();
+  showTab('conta');
+});
+
 loadInfo().catch(() => {});
-showTab(location.hash === '#horarios' ? 'horarios' : 'inicio');
+loadMe().catch(() => {}).finally(() => {
+  const tab = location.hash.slice(1);
+  showTab(['horarios', 'conta'].includes(tab) ? tab : 'inicio');
+});

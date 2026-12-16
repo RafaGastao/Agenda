@@ -47,11 +47,24 @@ function openDb(file) {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS bookings_slot_unique
       ON bookings(date, time) WHERE status IN ('pending', 'confirmed');
+    CREATE TABLE IF NOT EXISTS clients (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      phone TEXT NOT NULL UNIQUE,
+      salt TEXT NOT NULL,
+      hash TEXT NOT NULL,
+      temporary INTEGER NOT NULL DEFAULT 0,
+      version INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
     CREATE TABLE IF NOT EXISTS blocked_days (
       date TEXT PRIMARY KEY,
       reason TEXT NOT NULL DEFAULT ''
     );
   `);
+  // Bancos criados antes das contas de cliente.
+  const cols = db.prepare('PRAGMA table_info(bookings)').all().map((c) => c.name);
+  if (!cols.includes('client_id')) db.exec('ALTER TABLE bookings ADD COLUMN client_id INTEGER REFERENCES clients(id)');
   return db;
 }
 
