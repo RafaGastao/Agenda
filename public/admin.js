@@ -19,7 +19,8 @@ async function api(url, options = {}) {
     headers: options.body ? { 'content-type': 'application/json' } : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && !url.endsWith('/login')) { showLogin(); throw new Error(data.error); }
+  if (res.status === 401 && !url.endsWith('/login') && !url.endsWith('/password')) { showLogin(); throw new Error(data.error); }
+  if (res.status === 403 && data.mustChange) { showChangePassword(true); throw new Error(data.error); }
   if (!res.ok) throw new Error(data.error || 'Algo deu errado.');
   return data;
 }
@@ -30,6 +31,39 @@ function showLogin() {
   $('#nav').classList.add('hidden');
   document.querySelectorAll('main > section').forEach((s) => s.classList.toggle('hidden', s.id !== 'login'));
 }
+
+let forcedChange = false;
+
+function showChangePassword(forced) {
+  forcedChange = forced;
+  $('#nav').classList.add('hidden');
+  document.querySelectorAll('main > section').forEach((s) => s.classList.toggle('hidden', s.id !== 'change-pw'));
+  $('#pw-title').textContent = forced ? 'Crie sua senha' : 'Trocar senha';
+  $('#pw-intro').textContent = forced
+    ? 'Este é seu primeiro acesso. Troque a senha provisória que você recebeu por uma senha só sua.'
+    : 'A senha será trocada em todos os aparelhos.';
+  $('#pw-cancel').classList.toggle('hidden', forced);
+  $('#pw-msg').innerHTML = '';
+  ($('#pw-current').value ? $('#pw-new') : $('#pw-current')).focus();
+}
+
+$('#open-pw').addEventListener('click', () => showChangePassword(false));
+$('#pw-cancel').addEventListener('click', () => showTab('reservas'));
+
+$('#pw-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if ($('#pw-new').value !== $('#pw-confirm').value) return showMsg($('#pw-msg'), 'As senhas novas não são iguais.', false);
+  try {
+    await api('/api/admin/password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword: $('#pw-current').value, newPassword: $('#pw-new').value }),
+    });
+    ['#pw-current', '#pw-new', '#pw-confirm'].forEach((id) => { $(id).value = ''; });
+    showTab('reservas');
+  } catch (err) {
+    showMsg($('#pw-msg'), err.message, false);
+  }
+});
 
 const loaders = { reservas: loadBookings, expediente: loadSettings, folgas: loadBlocked, google: loadGoogle };
 
@@ -45,9 +79,11 @@ document.querySelectorAll('#nav button').forEach((b) => b.addEventListener('clic
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: $('#password').value }) });
+    const r = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: $('#password').value }) });
+    if (r.mustChange) $('#pw-current').value = $('#password').value;
     $('#password').value = '';
-    showTab('reservas');
+    if (r.mustChange) showChangePassword(true);
+    else showTab('reservas');
   } catch (err) {
     showMsg($('#login-msg'), err.message, false);
   }
@@ -235,8 +271,9 @@ async function loadGoogle() {
 (async () => {
   const params = new URLSearchParams(location.search);
   const g = params.get('google');
-  const { loggedIn } = await api('/api/admin/me');
+  const { loggedIn, mustChange } = await api('/api/admin/me');
   if (!loggedIn) return showLogin();
+  if (mustChange) return showChangePassword(true);
   if (g) {
     history.replaceState(null, '', '/admin');
     showTab('google');

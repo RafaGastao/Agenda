@@ -12,6 +12,13 @@ if (!adminPassword) {
 }
 
 const db = openDb(DB_FILE);
+
+// Esqueceu a senha? Rode uma vez com ADMIN_PASSWORD_RESET=true: volta a valer a
+// senha provisória (ADMIN_PASSWORD) e o dono terá que trocar de novo no login.
+if (process.env.ADMIN_PASSWORD_RESET === 'true') {
+  require('./password').reset(db);
+  console.warn('Senha do painel redefinida para a senha provisória (ADMIN_PASSWORD). Remova ADMIN_PASSWORD_RESET.');
+}
 const app = createApp({ db, adminPassword, publicUrl: process.env.PUBLIC_URL?.replace(/\/$/, '') });
 
 app.listen(PORT, () => {

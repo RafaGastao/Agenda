@@ -4,6 +4,7 @@ const express = require('express');
 const { getSettings, setKv, getSessionSecret } = require('./db');
 const { slotsForDate, isValidDate, addDays, nowLocal, toMinutes } = require('./slots');
 const google = require('./google');
+const password = require('./password');
 
 const COOKIE = 'agenda_admin';
 const SESSION_DAYS = 30;
@@ -18,21 +19,28 @@ function createApp({ db, adminPassword, publicUrl }) {
   const sign = (value) => crypto.createHmac('sha256', secret).update(value).digest('base64url');
 
   function makeSession() {
-    const exp = String(Date.now() + SESSION_DAYS * 864e5);
-    return `${exp}.${sign(exp)}`;
+    const payload = `${Date.now() + SESSION_DAYS * 864e5}.${password.version(db)}`;
+    return `${payload}.${sign(payload)}`;
   }
 
-  function isAdmin(req) {
+  function isLoggedIn(req) {
     const raw = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`));
     if (!raw) return false;
-    const [exp, sig] = raw.slice(COOKIE.length + 1).split('.');
-    if (!exp || !sig || Number(exp) < Date.now()) return false;
-    const expected = sign(exp);
+    const [exp, ver, sig] = raw.slice(COOKIE.length + 1).split('.');
+    if (!exp || !ver || !sig || Number(exp) < Date.now() || Number(ver) !== password.version(db)) return false;
+    const expected = sign(`${exp}.${ver}`);
     return sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
   }
 
+  function setSessionCookie(req, res) {
+    const secure = req.secure ? '; Secure' : '';
+    res.setHeader('Set-Cookie', `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure}`);
+  }
+
+  /** Logado e já trocou a senha provisória. */
   function requireAdmin(req, res, next) {
-    if (!isAdmin(req)) return res.status(401).json({ error: 'Faça login no painel.' });
+    if (!isLoggedIn(req)) return res.status(401).json({ error: 'Faça login no painel.' });
+    if (password.mustChange(db)) return res.status(403).json({ error: 'Troque a senha provisória para continuar.', mustChange: true });
     next();
   }
 
@@ -100,13 +108,9 @@ function createApp({ db, adminPassword, publicUrl }) {
   // ---------- Painel do dono ----------
 
   app.post('/api/admin/login', (req, res) => {
-    const given = Buffer.from(String(req.body?.password || ''));
-    const expected = Buffer.from(adminPassword);
-    const ok = given.length === expected.length && crypto.timingSafeEqual(given, expected);
-    if (!ok) return res.status(401).json({ error: 'Senha incorreta.' });
-    const secure = req.secure ? '; Secure' : '';
-    res.setHeader('Set-Cookie', `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure}`);
-    res.json({ ok: true });
+    if (!password.verify(db, req.body?.password || '', adminPassword)) return res.status(401).json({ error: 'Senha incorreta.' });
+    setSessionCookie(req, res);
+    res.json({ ok: true, mustChange: password.mustChange(db) });
   });
 
   app.post('/api/admin/logout', (req, res) => {
@@ -114,7 +118,23 @@ function createApp({ db, adminPassword, publicUrl }) {
     res.json({ ok: true });
   });
 
-  app.get('/api/admin/me', (req, res) => res.json({ loggedIn: isAdmin(req) }));
+  app.get('/api/admin/me', (req, res) => {
+    const loggedIn = isLoggedIn(req);
+    res.json({ loggedIn, mustChange: loggedIn && password.mustChange(db) });
+  });
+
+  /** Troca de senha: obrigatória no primeiro acesso, e disponível a qualquer momento. */
+  app.post('/api/admin/password', (req, res) => {
+    if (!isLoggedIn(req)) return res.status(401).json({ error: 'Faça login no painel.' });
+    const current = String(req.body?.currentPassword || '');
+    const next = String(req.body?.newPassword || '');
+    if (!password.verify(db, current, adminPassword)) return res.status(400).json({ error: 'Senha atual incorreta.' });
+    if (next.length < password.MIN_LENGTH) return res.status(400).json({ error: `A nova senha precisa ter pelo menos ${password.MIN_LENGTH} caracteres.` });
+    if (next === adminPassword) return res.status(400).json({ error: 'Escolha uma senha diferente da provisória.' });
+    password.change(db, next);
+    setSessionCookie(req, res); // sessões antigas (outros aparelhos) deixam de valer
+    res.json({ ok: true });
+  });
 
   app.get('/api/admin/bookings', requireAdmin, (req, res) => {
     const from = isValidDate(req.query.from) ? req.query.from : nowLocal().date;

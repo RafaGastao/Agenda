@@ -13,18 +13,27 @@ async function start() {
   const app = createApp({ db, adminPassword: 'segredo' });
   const server = await new Promise((resolve) => { const srv = app.listen(0, () => resolve(srv)); });
   const base = `http://127.0.0.1:${server.address().port}`;
-  let cookie = '';
-  const call = async (method, path, body) => {
-    const res = await fetch(base + path, {
-      method,
-      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    const setCookie = res.headers.get('set-cookie');
-    if (setCookie) cookie = setCookie.split(';')[0];
-    return { status: res.status, body: await res.json().catch(() => ({})) };
+  // Cada "cliente" guarda o próprio cookie, como um aparelho diferente.
+  const newClient = () => {
+    let cookie = '';
+    return async (method, path, body) => {
+      const res = await fetch(base + path, {
+        method,
+        headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const setCookie = res.headers.get('set-cookie');
+      if (setCookie) cookie = setCookie.split(';')[0];
+      return { status: res.status, body: await res.json().catch(() => ({})) };
+    };
   };
-  return { db, server, call };
+  return { db, server, call: newClient(), newClient };
+}
+
+/** Login com a senha provisória e troca para 'minhasenha'. */
+async function login(call) {
+  await call('POST', '/api/admin/login', { password: 'segredo' });
+  await call('POST', '/api/admin/password', { currentPassword: 'segredo', newPassword: 'minhasenha' });
 }
 
 async function firstFreeSlot(call) {
@@ -64,14 +73,52 @@ test('painel exige login', async (t) => {
   t.after(() => server.close());
   assert.equal((await call('GET', '/api/admin/bookings')).status, 401);
   assert.equal((await call('POST', '/api/admin/login', { password: 'errada' })).status, 401);
-  assert.equal((await call('POST', '/api/admin/login', { password: 'segredo' })).status, 200);
+  await login(call);
+  assert.equal((await call('GET', '/api/admin/bookings')).status, 200);
+});
+
+test('senha provisória: dono é obrigado a trocar no primeiro login', async (t) => {
+  const { server, call } = await start();
+  t.after(() => server.close());
+  const first = await call('POST', '/api/admin/login', { password: 'segredo' });
+  assert.equal(first.body.mustChange, true);
+  // Antes de trocar, o painel fica bloqueado.
+  const blocked = await call('GET', '/api/admin/bookings');
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.body.mustChange, true);
+
+  // Regras da nova senha.
+  assert.equal((await call('POST', '/api/admin/password', { currentPassword: 'segredo', newPassword: '123' })).status, 400);
+  assert.equal((await call('POST', '/api/admin/password', { currentPassword: 'errada', newPassword: 'minhasenha' })).status, 400);
+  assert.equal((await call('POST', '/api/admin/password', { currentPassword: 'segredo', newPassword: 'segredo' })).status, 400);
+
+  assert.equal((await call('POST', '/api/admin/password', { currentPassword: 'segredo', newPassword: 'minhasenha' })).status, 200);
+  assert.equal((await call('GET', '/api/admin/bookings')).status, 200);
+  assert.equal((await call('GET', '/api/admin/me')).body.mustChange, false);
+
+  // A provisória não vale mais; a nova vale.
+  assert.equal((await call('POST', '/api/admin/login', { password: 'segredo' })).status, 401);
+  const again = await call('POST', '/api/admin/login', { password: 'minhasenha' });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.mustChange, false);
+});
+
+test('trocar a senha derruba o login em outros aparelhos', async (t) => {
+  const { server, call, newClient } = await start();
+  t.after(() => server.close());
+  await login(call);
+  const other = newClient();
+  assert.equal((await other('POST', '/api/admin/login', { password: 'minhasenha' })).status, 200);
+  assert.equal((await other('GET', '/api/admin/bookings')).status, 200);
+  await call('POST', '/api/admin/password', { currentPassword: 'minhasenha', newPassword: 'outrasenha' });
+  assert.equal((await other('GET', '/api/admin/bookings')).status, 401);
   assert.equal((await call('GET', '/api/admin/bookings')).status, 200);
 });
 
 test('aprovação manual: reserva fica pendente, dono aceita ou recusa', async (t) => {
   const { server, call } = await start();
   t.after(() => server.close());
-  await call('POST', '/api/admin/login', { password: 'segredo' });
+  await login(call);
   const { body: { settings } } = await call('GET', '/api/admin/settings');
   await call('PUT', '/api/admin/settings', { settings: { ...settings, requireApproval: true } });
 
@@ -97,7 +144,7 @@ test('aprovação manual: reserva fica pendente, dono aceita ou recusa', async (
 test('dia fechado some da agenda', async (t) => {
   const { server, call } = await start();
   t.after(() => server.close());
-  await call('POST', '/api/admin/login', { password: 'segredo' });
+  await login(call);
   const { date } = await firstFreeSlot(call);
   await call('POST', '/api/admin/blocked', { date, reason: 'Feriado' });
   const { body } = await call('GET', `/api/slots?date=${date}`);
@@ -107,7 +154,7 @@ test('dia fechado some da agenda', async (t) => {
 test('Google Agenda: mostra como não configurado sem credenciais', async (t) => {
   const { server, call } = await start();
   t.after(() => server.close());
-  await call('POST', '/api/admin/login', { password: 'segredo' });
+  await login(call);
   const { body } = await call('GET', '/api/admin/google/status');
   assert.equal(body.configured, false);
   assert.equal(body.connected, false);

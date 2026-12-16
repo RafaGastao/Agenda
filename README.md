@@ -35,13 +35,22 @@ Testes: `npm test`.
 
 | Variável | Para que serve |
 | --- | --- |
-| `ADMIN_PASSWORD` | Senha do painel do dono. **Obrigatório definir ao publicar.** |
+| `ADMIN_PASSWORD` | Senha **provisória** do painel, que você manda para o dono. **Obrigatório definir ao publicar.** |
+| `ADMIN_PASSWORD_RESET` | Use `true` uma vez se o dono esquecer a senha (veja abaixo). |
 | `PORT` | Porta do servidor (padrão 3000). |
 | `DB_FILE` | Onde salvar o banco SQLite (padrão `data/agenda.db`). |
 | `PUBLIC_URL` | Endereço público do site, ex.: `https://minhaagenda.onrender.com`. Usado no login do Google. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Credenciais do Google (passo a passo abaixo). |
 | `GOOGLE_CALENDAR_ID` | Opcional. Agenda onde criar os eventos (padrão: a agenda principal do dono). |
 | `TZ_ESTABELECIMENTO` | Fuso horário (padrão `America/Sao_Paulo`). |
+
+## Senha do dono
+
+1. Defina `ADMIN_PASSWORD` com uma senha provisória e mande para o dono.
+2. No primeiro login em `/admin`, o painel obriga o dono a criar uma senha só dele (mínimo 6 caracteres). A provisória deixa de funcionar.
+3. A senha do dono fica guardada só como hash (ninguém consegue ler). Ele pode trocar quando quiser no botão **Trocar senha**; ao trocar, os outros aparelhos são desconectados.
+
+**Esqueceu a senha?** Reinicie o servidor uma vez com `ADMIN_PASSWORD_RESET=true`. A senha provisória (`ADMIN_PASSWORD`) volta a valer e o dono cria uma nova no próximo login. Depois remova essa variável.
 
 ## Conectar ao Google Agenda
 

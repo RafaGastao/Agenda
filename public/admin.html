@@ -33,11 +33,32 @@
       </form>
     </section>
 
+    <section id="change-pw" class="hidden">
+      <form class="card" id="pw-form">
+        <h2 id="pw-title">Trocar senha</h2>
+        <p class="muted" id="pw-intro"></p>
+        <label for="pw-current">Senha atual</label>
+        <input id="pw-current" type="password" required autocomplete="current-password">
+        <label for="pw-new">Nova senha</label>
+        <input id="pw-new" type="password" required minlength="6" autocomplete="new-password">
+        <label for="pw-confirm">Repita a nova senha</label>
+        <input id="pw-confirm" type="password" required minlength="6" autocomplete="new-password">
+        <div id="pw-msg"></div>
+        <div class="row" style="margin-top:12px">
+          <button type="button" class="btn secondary" id="pw-cancel">Voltar</button>
+          <button class="btn">Salvar nova senha</button>
+        </div>
+      </form>
+    </section>
+
     <section id="tab-reservas" class="hidden">
       <div class="card">
         <div class="row">
           <h2 style="margin:0">Próximas reservas</h2>
-          <div style="flex:0"><button class="btn small secondary" id="logout">Sair</button></div>
+          <div style="flex:0;display:flex;gap:6px">
+            <button class="btn small secondary" id="open-pw">Trocar senha</button>
+            <button class="btn small secondary" id="logout">Sair</button>
+          </div>
         </div>
         <div id="bookings"></div>
       </div>
