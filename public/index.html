@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agendamento</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="container">
+      <h1 id="biz-name">Agendamento</h1>
+      <p id="biz-desc"></p>
+      <nav class="tabs">
+        <button data-tab="inicio" class="active">Início</button>
+        <button data-tab="horarios">Horários</button>
+        <button data-tab="conta" id="tab-conta-btn">Minha conta</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="tab-inicio">
+      <div class="card">
+        <h2>Bem-vindo!</h2>
+        <p>Escolha o dia e o horário que preferir e faça sua reserva em poucos segundos.</p>
+        <p id="biz-contact" class="muted"></p>
+        <button class="btn" data-go="horarios">Ver horários disponíveis</button>
+      </div>
+    </section>
+
+    <section id="tab-horarios" class="hidden">
+      <div class="card">
+        <h2>Escolha o dia</h2>
+        <div class="days" id="days"></div>
+      </div>
+      <div class="card">
+        <h2 id="slots-title">Horários</h2>
+        <p id="slots-empty" class="muted hidden">Nenhum horário disponível neste dia.</p>
+        <div class="slots" id="slots"></div>
+      </div>
+    </section>
+    <section id="tab-conta" class="hidden">
+      <!-- Sem login -->
+      <div id="acc-guest">
+        <form class="card" id="login-form">
+          <h2>Entrar</h2>
+          <label for="l-login">Telefone ou e-mail</label>
+          <input id="l-login" required autocomplete="username" placeholder="(11) 99999-9999 ou voce@email.com">
+          <label for="l-pw">Senha</label>
+          <input id="l-pw" type="password" required autocomplete="current-password">
+          <div id="login-msg"></div>
+          <button class="btn" style="margin-top:12px">Entrar</button>
+          <p style="margin-bottom:0"><a href="#" id="open-forgot">Esqueci minha senha</a></p>
+        </form>
+        <form class="card hidden" id="forgot-form">
+          <h2>Esqueci minha senha</h2>
+          <p class="muted">Digite o e-mail da sua conta. Vamos mandar um link para você criar uma nova senha.</p>
+          <label for="fg-email">E-mail</label>
+          <input id="fg-email" type="email" required autocomplete="email">
+          <div id="forgot-msg"></div>
+          <div class="row" style="margin-top:12px">
+            <button type="button" class="btn secondary" id="close-forgot">Voltar</button>
+            <button class="btn">Enviar link</button>
+          </div>
+        </form>
+        <form class="card" id="register-form">
+          <h2>Criar conta</h2>
+          <p class="muted">Para reservar é preciso ter uma conta. Com ela você vê e cancela suas reservas e recupera a senha pelo e-mail se esquecer.</p>
+          <label for="r-name">Nome</label>
+          <input id="r-name" required maxlength="80" autocomplete="name">
+          <label for="r-phone">Telefone / WhatsApp</label>
+          <input id="r-phone" type="tel" required autocomplete="tel" placeholder="(11) 99999-9999">
+          <label for="r-email">E-mail</label>
+          <input id="r-email" type="email" required maxlength="120" autocomplete="email">
+          <label for="r-pw">Senha (mínimo 6 caracteres)</label>
+          <input id="r-pw" type="password" required minlength="6" autocomplete="new-password">
+          <div id="register-msg"></div>
+          <button class="btn" style="margin-top:12px">Criar conta</button>
+        </form>
+      </div>
+
+      <!-- Trocar senha (obrigatório com senha provisória) -->
+      <form class="card hidden" id="acc-pw">
+        <h2>Criar nova senha</h2>
+        <p class="muted" id="acc-pw-intro"></p>
+        <label for="c-current">Senha atual</label>
+        <input id="c-current" type="password" required autocomplete="current-password">
+        <label for="c-new">Nova senha</label>
+        <input id="c-new" type="password" required minlength="6" autocomplete="new-password">
+        <div id="acc-pw-msg"></div>
+        <div class="row" style="margin-top:12px">
+          <button type="button" class="btn secondary" id="acc-pw-cancel">Voltar</button>
+          <button class="btn">Salvar</button>
+        </div>
+      </form>
+
+      <!-- Logado -->
+      <div id="acc-user" class="hidden">
+        <div class="card">
+          <div class="row">
+            <div><h2 style="margin:0" id="acc-hello"></h2><span class="muted" id="acc-phone"></span></div>
+            <div style="flex:0;display:flex;gap:6px">
+              <button class="btn small secondary" id="acc-open-pw">Trocar senha</button>
+              <button class="btn small secondary" id="acc-logout">Sair</button>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Minhas reservas</h2>
+          <div id="my-bookings"></div>
+          <button class="btn" data-go="horarios" style="margin-top:12px">Nova reserva</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal-bg hidden" id="modal">
+    <form class="modal" id="booking-form">
+      <h2 style="margin-top:0">Confirmar reserva</h2>
+      <p id="modal-when"></p>
+      <div id="need-login" class="hidden">
+        <p>Para reservar, entre na sua conta ou crie uma. É rapidinho!</p>
+        <div class="row" style="margin-top:14px">
+          <button type="button" class="btn secondary" data-close>Voltar</button>
+          <button type="button" class="btn" id="go-login">Entrar ou criar conta</button>
+        </div>
+      </div>
+      <div id="booking-fields">
+        <p id="as-client" class="muted"></p>
+        <label for="f-notes">Observação (opcional)</label>
+        <textarea id="f-notes" rows="2" maxlength="300"></textarea>
+        <div id="form-msg"></div>
+        <div class="row" style="margin-top:14px">
+          <button type="button" class="btn secondary" data-close>Voltar</button>
+          <button type="submit" class="btn" id="confirm">Reservar</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
