@@ -24,16 +24,16 @@ Site de agendamento de horários. O cliente escolhe um dia e um horário livre n
 
 ## Rodar no computador
 
-Precisa do [Node.js](https://nodejs.org) 22.13 ou mais novo.
+Precisa do [Node.js](https://nodejs.org) 20.19 ou mais novo e de um banco **MongoDB**. O mais fácil é usar o mesmo banco grátis do MongoDB Atlas (veja "Publicar na internet") e colocar a connection string em `MONGODB_URI`. Sem `MONGODB_URI`, o site procura um MongoDB rodando no próprio computador (`mongodb://127.0.0.1:27017/agenda`).
 
 ```bash
 npm install
-npm start
+MONGODB_URI="mongodb+srv://..." npm start
 ```
 
 Abra http://localhost:3000 (site), http://localhost:3000/admin (painel do dono) e http://localhost:3000/dev (área do desenvolvedor).
 
-Testes: `npm test`.
+Testes: `npm test` (precisam de um MongoDB local, ou defina `MONGODB_TEST_URI`; cada teste cria e apaga um banco próprio).
 
 ## Configurações (variáveis de ambiente)
 
@@ -41,7 +41,7 @@ Testes: `npm test`.
 | --- | --- |
 | `DEV_RESET` | Use `true` uma vez se você esquecer a senha da área do desenvolvedor (veja abaixo). |
 | `PORT` | Porta do servidor (padrão 3000). |
-| `DB_FILE` | Onde salvar o banco SQLite (padrão `data/agenda.db`). |
+| `MONGODB_URI` | Connection string do MongoDB, ex.: `mongodb+srv://usuario:senha@cluster0.xxxxx.mongodb.net/agenda`. O nome depois da última `/` é o nome do banco (padrão `agenda`). |
 | `PUBLIC_URL` | Endereço público do site, ex.: `https://minhaagenda.onrender.com`. Usado no login do Google. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Credenciais do Google (passo a passo abaixo). |
 | `GOOGLE_CALENDAR_ID` | Opcional. Agenda onde criar os eventos (padrão: a agenda principal do dono). |
@@ -100,13 +100,21 @@ Pronto: cada nova reserva vira um evento no Google Agenda do dono (e no celular 
 
 ## Publicar na internet
 
-Qualquer serviço que rode Node.js com um disco persistente serve. Exemplo com o [Render](https://render.com):
+O banco fica no **MongoDB Atlas** (plano grátis M0) e o site no **Render** (plano grátis). Assim as reservas e senhas não se perdem quando o Render reinicia ou faz deploy.
 
-1. **New > Web Service**, conecte este repositório.
+**1. Criar o banco no MongoDB Atlas**
+1. Crie uma conta em [mongodb.com/atlas](https://www.mongodb.com/atlas) e crie um cluster **M0 (Free)**. Escolha uma região perto do Render (ex.: AWS / N. Virginia se o Render estiver em Virginia/Ohio).
+2. Em **Database Access**, crie um usuário com senha (use só letras e números na senha, para não precisar escapar caracteres na URL).
+3. Em **Network Access**, clique em **Add IP Address** e libere `0.0.0.0/0` (o Render grátis não tem IP fixo).
+4. Em **Connect > Drivers**, copie a connection string. Troque `<db_password>` pela senha do usuário e coloque o nome do banco antes do `?`, assim: `mongodb+srv://usuario:senha@cluster0.xxxxx.mongodb.net/agenda?retryWrites=true&w=majority`.
+
+**2. Subir o site no Render**
+1. **New > Web Service**, conecte este repositório. Plano **Free**.
 2. Build command: `npm install`. Start command: `npm start`.
-3. Adicione um **Disk** (ex.: montado em `/var/data`) e defina `DB_FILE=/var/data/agenda.db`. Sem disco, as reservas se perdem a cada deploy.
-4. Defina `PUBLIC_URL` e as variáveis do Google.
-5. Depois do deploy, veja o código de instalação no log do Render e abra `/dev` para criar sua senha.
+3. Em **Environment**, crie `MONGODB_URI` com a connection string do passo anterior e `PUBLIC_URL` com o endereço do site (ex.: `https://minhaagenda.onrender.com`). Se for usar o Google Agenda, crie também as variáveis do Google.
+4. Depois do deploy, veja o código de instalação no **Logs** do Render e abra `/dev` para criar sua senha.
+
+> No plano grátis, o Render "dorme" depois de 15 minutos sem visitas e o primeiro acesso depois disso demora uns 30 a 60 segundos. Os dados ficam guardados no Atlas, nada se perde.
 
 ## Como funciona por dentro
 
@@ -117,5 +125,5 @@ Qualquer serviço que rode Node.js com um disco persistente serve. Exemplo com o
 - `src/password.js`: senhas do desenvolvedor e do dono (hash scrypt).
 - `src/clients.js`: contas de cliente, "Minhas reservas" e recuperação de senha.
 - `src/mail.js`: envio de e-mails (configurado em `/dev`).
-- `src/db.js`: banco SQLite (nativo do Node, sem instalar nada).
+- `src/db.js`: conexão com o MongoDB, índices e configurações salvas.
 - `public/`: páginas do site (`index.html`), do painel do dono (`admin.html`) e da área do desenvolvedor (`dev.html`).

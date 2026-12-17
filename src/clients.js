@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const password = require('./password');
 const google = require('./google');
 const mail = require('./mail');
-const { getSettings } = require('./db');
+const { getSettings, nextId, nowText, isDuplicate } = require('./db');
 const { nowLocal, toMinutes } = require('./slots');
 
 const COOKIE = 'agenda_cliente';
@@ -26,12 +26,23 @@ function normalizeEmail(raw) {
 const RESET_MINUTES = 60;
 const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex');
 
+const ACTIVE = ['pending', 'confirmed'];
+const NO_ID = { projection: { _id: 0 } };
+
 function mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY, requireAdmin, baseUrl }) {
-  const byId = (id) => db.prepare('SELECT * FROM clients WHERE id = ?').get(id);
-  const byPhone = (phone) => db.prepare('SELECT * FROM clients WHERE phone = ?').get(phone);
-  const byEmail = (email) => db.prepare('SELECT * FROM clients WHERE email = ?').get(email);
+  const clients = db.collection('clients');
+  const bookings = db.collection('bookings');
+  const resets = db.collection('password_resets');
+  const byId = (id) => clients.findOne({ id }, NO_ID);
+  const byPhone = (phone) => clients.findOne({ phone }, NO_ID);
+  const byEmail = (email) => clients.findOne({ email }, NO_ID);
+  /** Troca a senha do cliente e derruba as sessões antigas dele. */
+  const setClientPassword = (id, pw, temporary) => {
+    const { salt, hash } = password.hash(pw);
+    return clients.updateOne({ id }, { $set: { salt, hash, temporary: temporary ? 1 : 0 }, $inc: { version: 1 } });
+  };
   /** Login aceita telefone ou e-mail. */
-  const byLogin = (raw) => {
+  const byLogin = async (raw) => {
     const email = normalizeEmail(raw);
     if (email) return byEmail(email);
     const phone = normalizePhone(raw);
@@ -46,19 +57,19 @@ function mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY
   }
 
   /** Cliente logado (ou null). */
-  function currentClient(req) {
+  async function currentClient(req) {
     const raw = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`));
     if (!raw) return null;
     const [id, exp, ver, sig] = raw.slice(COOKIE.length + 1).split('.');
     if (!id || !exp || !ver || !sig || Number(exp) < Date.now()) return null;
     const expected = sign(`client.${id}.${exp}.${ver}`);
     if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
-    const client = byId(Number(id));
+    const client = await byId(Number(id));
     return client && client.version === Number(ver) ? client : null;
   }
 
-  function requireClient(req, res, next) {
-    const client = currentClient(req);
+  async function requireClient(req, res, next) {
+    const client = await currentClient(req);
     if (!client) return res.status(401).json({ error: 'Entre na sua conta.' });
     if (client.temporary) return res.status(403).json({ error: 'Crie uma nova senha para continuar.', mustChange: true });
     req.client = client;
@@ -67,7 +78,7 @@ function mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY
 
   const publicClient = (c) => ({ id: c.id, name: c.name, phone: c.phone, email: c.email, mustChange: !!c.temporary });
 
-  app.post('/api/client/register', (req, res) => {
+  app.post('/api/client/register', async (req, res) => {
     const name = String(req.body?.name || '').trim().slice(0, 80);
     const phone = normalizePhone(req.body?.phone);
     const email = normalizeEmail(req.body?.email);
@@ -76,18 +87,24 @@ function mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY
     if (!phone) return res.status(400).json({ error: 'Telefone inválido. Use DDD + número.' });
     if (!email) return res.status(400).json({ error: 'E-mail inválido.' });
     if (pw.length < password.MIN_LENGTH) return res.status(400).json({ error: `A senha precisa ter pelo menos ${password.MIN_LENGTH} caracteres.` });
-    if (byPhone(phone)) return res.status(409).json({ error: 'Já existe uma conta com esse telefone. Entre com sua senha.' });
-    if (byEmail(email)) return res.status(409).json({ error: 'Já existe uma conta com esse e-mail. Entre com sua senha.' });
+    if (await byPhone(phone)) return res.status(409).json({ error: 'Já existe uma conta com esse telefone. Entre com sua senha.' });
+    if (await byEmail(email)) return res.status(409).json({ error: 'Já existe uma conta com esse e-mail. Entre com sua senha.' });
     const { salt, hash } = password.hash(pw);
-    const id = db.prepare('INSERT INTO clients (name, phone, email, salt, hash) VALUES (?, ?, ?, ?, ?)').run(name, phone, email, salt, hash).lastInsertRowid;
-    const client = byId(id);
+    const client = { id: await nextId(db, 'clients'), name, phone, email, salt, hash, temporary: 0, version: 0, created_at: nowText() };
+    try {
+      await clients.insertOne({ ...client });
+    } catch (err) {
+      // Duas abas cadastrando o mesmo telefone/e-mail ao mesmo tempo.
+      if (isDuplicate(err)) return res.status(409).json({ error: 'Já existe uma conta com esse telefone ou e-mail. Entre com sua senha.' });
+      throw err;
+    }
     setSession(req, res, client);
     res.status(201).json({ client: publicClient(client) });
   });
 
-  app.post('/api/client/login', (req, res) => {
+  app.post('/api/client/login', async (req, res) => {
     if (tooManyFails(req)) return res.status(429).json({ error: TOO_MANY });
-    const client = byLogin(req.body?.login ?? req.body?.phone);
+    const client = await byLogin(req.body?.login ?? req.body?.phone);
     const ok = client && password.safeEqual(password.hash(String(req.body?.password || ''), client.salt).hash, client.hash);
     if (!ok) {
       registerFail(req);
@@ -102,22 +119,21 @@ function mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY
     res.json({ ok: true });
   });
 
-  app.get('/api/client/me', (req, res) => {
-    const client = currentClient(req);
+  app.get('/api/client/me', async (req, res) => {
+    const client = await currentClient(req);
     res.json({ client: client ? publicClient(client) : null });
   });
 
-  app.post('/api/client/password', (req, res) => {
-    const client = currentClient(req);
+  app.post('/api/client/password', async (req, res) => {
+    const client = await currentClient(req);
     if (!client) return res.status(401).json({ error: 'Entre na sua conta.' });
     const current = String(req.body?.currentPassword || '');
     const next = String(req.body?.newPassword || '');
     if (!password.safeEqual(password.hash(current, client.salt).hash, client.hash)) return res.status(400).json({ error: 'Senha atual incorreta.' });
     if (next.length < password.MIN_LENGTH) return res.status(400).json({ error: `A senha precisa ter pelo menos ${password.MIN_LENGTH} caracteres.` });
     if (next === current) return res.status(400).json({ error: 'Escolha uma senha diferente da atual.' });
-    const { salt, hash } = password.hash(next);
-    db.prepare('UPDATE clients SET salt = ?, hash = ?, temporary = 0, version = version + 1 WHERE id = ?').run(salt, hash, client.id);
-    setSession(req, res, byId(client.id));
+    await setClientPassword(client.id, next, false);
+    setSession(req, res, await byId(client.id));
     res.json({ ok: true });
   });
 
@@ -125,20 +141,19 @@ function mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY
 
   /** Envia um link de redefinição por e-mail. Resposta igual exista ou não a conta. */
   app.post('/api/client/forgot', async (req, res) => {
-    if (!mail.getConfig(db)) {
+    if (!(await mail.getConfig(db))) {
       return res.status(503).json({ error: 'A recuperação por e-mail ainda não está disponível. Fale com o estabelecimento para receber uma senha provisória.' });
     }
     if (tooManyFails(req)) return res.status(429).json({ error: TOO_MANY });
     registerFail(req); // conta como tentativa, para ninguém disparar e-mails sem parar
     const done = () => res.json({ ok: true, message: 'Se esse e-mail tiver conta, enviamos um link para criar uma nova senha. Veja sua caixa de entrada (e o spam).' });
     const email = normalizeEmail(req.body?.email);
-    const client = email && byEmail(email);
+    const client = email && (await byEmail(email));
     if (!client) return done();
     const token = crypto.randomBytes(32).toString('base64url');
-    db.prepare('INSERT INTO password_resets (token_hash, client_id, expires_at) VALUES (?, ?, ?)')
-      .run(sha256(token), client.id, Date.now() + RESET_MINUTES * 60e3);
+    await resets.insertOne({ _id: sha256(token), client_id: client.id, expires_at: Date.now() + RESET_MINUTES * 60e3, used: 0 });
     const link = `${baseUrl(req)}/redefinir-senha?token=${token}`;
-    const biz = getSettings(db).businessName;
+    const biz = (await getSettings(db)).businessName;
     try {
       await mail.send(db, {
         to: client.email,
@@ -152,28 +167,27 @@ function mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY
     done();
   });
 
-  app.post('/api/client/reset', (req, res) => {
+  app.post('/api/client/reset', async (req, res) => {
     const token = String(req.body?.token || '');
     const next = String(req.body?.newPassword || '');
-    const row = token && db.prepare('SELECT * FROM password_resets WHERE token_hash = ?').get(sha256(token));
+    const row = token && (await resets.findOne({ _id: sha256(token) }));
     if (!row || row.used || row.expires_at < Date.now()) {
       return res.status(400).json({ error: 'Link inválido ou expirado. Peça um novo em "Esqueci minha senha".' });
     }
     if (next.length < password.MIN_LENGTH) return res.status(400).json({ error: `A senha precisa ter pelo menos ${password.MIN_LENGTH} caracteres.` });
-    const { salt, hash } = password.hash(next);
-    db.prepare('UPDATE clients SET salt = ?, hash = ?, temporary = 0, version = version + 1 WHERE id = ?').run(salt, hash, row.client_id);
+    await setClientPassword(row.client_id, next, false);
     // Invalida este e qualquer outro link pendente do cliente.
-    db.prepare('UPDATE password_resets SET used = 1 WHERE client_id = ?').run(row.client_id);
-    const client = byId(row.client_id);
+    await resets.updateMany({ client_id: row.client_id }, { $set: { used: 1 } });
+    const client = await byId(row.client_id);
     setSession(req, res, client);
     res.json({ client: publicClient(client) });
   });
 
   const isFuture = (b, now = nowLocal()) => b.date > now.date || (b.date === now.date && toMinutes(b.time) > now.minutes);
 
-  app.get('/api/client/bookings', requireClient, (req, res) => {
-    const rows = db.prepare(`SELECT id, date, time, notes, status FROM bookings
-      WHERE client_id = ? ORDER BY date DESC, time DESC LIMIT 100`).all(req.client.id);
+  app.get('/api/client/bookings', requireClient, async (req, res) => {
+    const rows = await bookings.find({ client_id: req.client.id }, { projection: { _id: 0, id: 1, date: 1, time: 1, notes: 1, status: 1 } })
+      .sort({ date: -1, time: -1 }).limit(100).toArray();
     const now = nowLocal();
     res.json({
       bookings: rows.map((b) => ({ ...b, canCancel: ['pending', 'confirmed'].includes(b.status) && isFuture(b, now) })),
@@ -181,31 +195,32 @@ function mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY
   });
 
   app.delete('/api/client/bookings/:id', requireClient, async (req, res) => {
-    const booking = db.prepare("SELECT * FROM bookings WHERE id = ? AND client_id = ? AND status IN ('pending', 'confirmed')")
-      .get(Number(req.params.id), req.client.id);
+    const booking = await bookings.findOne({ id: Number(req.params.id), client_id: req.client.id, status: { $in: ACTIVE } }, NO_ID);
     if (!booking) return res.status(404).json({ error: 'Reserva não encontrada.' });
     if (!isFuture(booking)) return res.status(400).json({ error: 'Essa reserva já passou.' });
-    db.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?").run(booking.id);
+    await bookings.updateOne({ id: booking.id }, { $set: { status: 'cancelled' }, $unset: { slot: '' } });
     await google.removeBooking(db, booking);
     res.json({ ok: true });
   });
 
   // ---------- Clientes no painel do dono ----------
 
-  app.get('/api/admin/clients', requireAdmin, (req, res) => {
-    const rows = db.prepare(`SELECT c.id, c.name, c.phone, c.email, c.created_at,
-        (SELECT COUNT(*) FROM bookings b WHERE b.client_id = c.id AND b.status IN ('pending', 'confirmed')) AS bookings
-      FROM clients c ORDER BY c.name COLLATE NOCASE`).all();
-    res.json({ clients: rows });
+  app.get('/api/admin/clients', requireAdmin, async (req, res) => {
+    const [rows, counts] = await Promise.all([
+      clients.find({}, { projection: { _id: 0, id: 1, name: 1, phone: 1, email: 1, created_at: 1 } })
+        .collation({ locale: 'pt', strength: 1 }).sort({ name: 1 }).toArray(),
+      bookings.aggregate([{ $match: { status: { $in: ACTIVE } } }, { $group: { _id: '$client_id', n: { $sum: 1 } } }]).toArray(),
+    ]);
+    const byClient = new Map(counts.map((c) => [c._id, c.n]));
+    res.json({ clients: rows.map((c) => ({ ...c, email: c.email ?? null, bookings: byClient.get(c.id) || 0 })) });
   });
 
   /** Cliente esqueceu a senha: o dono gera uma provisória e manda pelo WhatsApp. */
-  app.post('/api/admin/clients/:id/temp-password', requireAdmin, (req, res) => {
-    const client = byId(Number(req.params.id));
+  app.post('/api/admin/clients/:id/temp-password', requireAdmin, async (req, res) => {
+    const client = await byId(Number(req.params.id));
     if (!client) return res.status(404).json({ error: 'Cliente não encontrado.' });
     const temp = password.generateTemporary();
-    const { salt, hash } = password.hash(temp);
-    db.prepare('UPDATE clients SET salt = ?, hash = ?, temporary = 1, version = version + 1 WHERE id = ?').run(salt, hash, client.id);
+    await setClientPassword(client.id, temp, true);
     res.json({ password: temp, phone: client.phone, name: client.name });
   });
 

@@ -8,19 +8,19 @@ const PRESETS = {
   outlook: { host: 'smtp-mail.outlook.com', port: 587 },
 };
 
-function getConfig(db) {
-  return getKv(db, 'smtp') || null;
+async function getConfig(db) {
+  return (await getKv(db, 'smtp')) || null;
 }
 
 /** Para mostrar no /dev sem expor a senha. */
-function publicConfig(db) {
-  const c = getConfig(db);
+async function publicConfig(db) {
+  const c = await getConfig(db);
   return c ? { configured: true, host: c.host, port: c.port, user: c.user, fromName: c.fromName } : { configured: false };
 }
 
-function saveConfig(db, input) {
+async function saveConfig(db, input) {
   const preset = PRESETS[input.provider] || {};
-  const current = getConfig(db) || {};
+  const current = (await getConfig(db)) || {};
   const config = {
     host: String(input.host || preset.host || '').trim(),
     port: Number(input.port || preset.port || 587),
@@ -30,12 +30,12 @@ function saveConfig(db, input) {
     fromName: String(input.fromName || '').trim().slice(0, 80),
   };
   if (!config.host || !config.user || !config.pass) throw new Error('Preencha servidor, e-mail e senha de app.');
-  setKv(db, 'smtp', config);
+  await setKv(db, 'smtp', config);
   return config;
 }
 
-function clearConfig(db) {
-  setKv(db, 'smtp', null);
+async function clearConfig(db) {
+  await setKv(db, 'smtp', null);
 }
 
 const defaultFactory = (config) => nodemailer.createTransport({
@@ -52,7 +52,7 @@ function setTransportFactory(fn) {
 }
 
 async function send(db, { to, subject, text }) {
-  const config = getConfig(db);
+  const config = await getConfig(db);
   if (!config) throw new Error('E-mail não configurado.');
   const from = config.fromName ? `"${config.fromName.replace(/"/g, '')}" <${config.user}>` : config.user;
   await transportFactory(config).sendMail({ from, to, subject, text });
