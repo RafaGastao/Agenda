@@ -50,18 +50,21 @@ async function start() {
   return { db, server, call: newClient(), newClient };
 }
 
-/** Desenvolvedor configura o /dev e gera a senha provisória do dono. */
-async function devSetup(db, call) {
-  const code = await password.setupCode(db);
-  await call('POST', '/api/dev/setup', { code, password: 'senhadev' });
-  return (await call('POST', '/api/dev/owner-password')).body.password;
+const OWNER = 'dono@loja.com';
+
+/** Dono faz o primeiro acesso no site com 'minhasenha'. */
+async function login(db, call) {
+  await call('POST', '/api/owner/setup', { businessName: 'Loja', email: OWNER, password: 'minhasenha' });
 }
 
-/** Dono entra com a provisória e troca para 'minhasenha'. */
-async function login(db, call) {
-  const temp = await devSetup(db, call);
-  await call('POST', '/api/admin/login', { password: temp });
-  await call('POST', '/api/admin/password', { currentPassword: temp, newPassword: 'minhasenha' });
+/** Dono entra pelo "Entrar" do site. */
+const ownerLogin = (call, pw) => call('POST', '/api/client/login', { login: OWNER, password: pw });
+
+/** Dono cria o acesso, desenvolvedor configura o /dev (no mesmo navegador) e gera uma provisória para o dono. */
+async function devSetup(db, call) {
+  await login(db, call);
+  await call('POST', '/api/dev/setup', { password: 'senhadev' });
+  return (await call('POST', '/api/dev/owner-password')).body.password;
 }
 
 async function firstFreeSlot(call) {
@@ -132,21 +135,24 @@ test('painel exige login', async (t) => {
   const { db, server, call } = await start();
   t.after(() => server.close());
   assert.equal((await call('GET', '/api/admin/bookings')).status, 401);
-  assert.equal((await call('POST', '/api/admin/login', { password: 'errada' })).status, 401);
   await login(db, call);
+  await call('POST', '/api/admin/logout');
+  assert.equal((await ownerLogin(call, 'errada')).status, 401);
+  assert.equal((await call('GET', '/api/admin/bookings')).status, 401);
+  await ownerLogin(call, 'minhasenha');
   assert.equal((await call('GET', '/api/admin/bookings')).status, 200);
 });
 
-test('senha provisória: dono é obrigado a trocar no primeiro login', async (t) => {
+test('senha provisória: dono que esqueceu a senha é obrigado a trocar', async (t) => {
   const { db, server, call, newClient } = await start();
   t.after(() => server.close());
   const owner = newClient();
-  // Sem senha gerada, o dono não entra.
-  assert.equal((await owner('POST', '/api/admin/login', { password: 'qualquer' })).status, 401);
-
   const temp = await devSetup(db, call);
   assert.match(temp, /^[a-z2-9]{5}-[a-z2-9]{5}$/);
-  const first = await owner('POST', '/api/admin/login', { password: temp });
+  // A senha antiga deixou de valer.
+  assert.equal((await ownerLogin(owner, 'minhasenha')).status, 401);
+  const first = await ownerLogin(owner, temp);
+  assert.equal(first.body.owner, true);
   assert.equal(first.body.mustChange, true);
   // Antes de trocar, o painel fica bloqueado.
   const blocked = await owner('GET', '/api/admin/bookings');
@@ -155,39 +161,41 @@ test('senha provisória: dono é obrigado a trocar no primeiro login', async (t)
 
   // Regras da nova senha.
   assert.equal((await owner('POST', '/api/admin/password', { currentPassword: temp, newPassword: '123' })).status, 400);
-  assert.equal((await owner('POST', '/api/admin/password', { currentPassword: 'errada', newPassword: 'minhasenha' })).status, 400);
+  assert.equal((await owner('POST', '/api/admin/password', { currentPassword: 'errada', newPassword: 'novasenha' })).status, 400);
   assert.equal((await owner('POST', '/api/admin/password', { currentPassword: temp, newPassword: temp })).status, 400);
 
-  assert.equal((await owner('POST', '/api/admin/password', { currentPassword: temp, newPassword: 'minhasenha' })).status, 200);
+  assert.equal((await owner('POST', '/api/admin/password', { currentPassword: temp, newPassword: 'novasenha' })).status, 200);
   assert.equal((await owner('GET', '/api/admin/bookings')).status, 200);
   assert.equal((await owner('GET', '/api/admin/me')).body.mustChange, false);
 
   // A provisória não vale mais; a nova vale.
-  assert.equal((await owner('POST', '/api/admin/login', { password: temp })).status, 401);
-  const again = await owner('POST', '/api/admin/login', { password: 'minhasenha' });
+  assert.equal((await ownerLogin(owner, temp)).status, 401);
+  const again = await ownerLogin(owner, 'novasenha');
   assert.equal(again.status, 200);
   assert.equal(again.body.mustChange, false);
 
-  // Nova provisória (dono esqueceu a senha): derruba a sessão dele e exige troca de novo.
+  // Nova provisória: derruba a sessão do dono e exige troca de novo.
   const temp2 = (await call('POST', '/api/dev/owner-password')).body.password;
   assert.equal((await owner('GET', '/api/admin/bookings')).status, 401);
-  assert.equal((await owner('POST', '/api/admin/login', { password: temp2 })).body.mustChange, true);
+  assert.equal((await ownerLogin(owner, temp2)).body.mustChange, true);
 });
 
-test('área do desenvolvedor: código de instalação e login', async (t) => {
+test('área do desenvolvedor: só quem está logado como dono cria a senha, sem código', async (t) => {
   const { db, server, call, newClient } = await start();
   t.after(() => server.close());
-  assert.deepEqual((await call('GET', '/api/dev/me')).body, { setupDone: false, loggedIn: false });
+  assert.deepEqual((await call('GET', '/api/dev/me')).body, { setupDone: false, loggedIn: false, ownerLoggedIn: false });
   assert.equal((await call('POST', '/api/dev/owner-password')).status, 401);
-  assert.equal((await call('POST', '/api/dev/setup', { code: 'ERRADO', password: 'senhadev' })).status, 400);
-  const code = await password.setupCode(db);
-  assert.equal((await call('POST', '/api/dev/setup', { code, password: 'senhadev' })).status, 200);
-  // Código só vale uma vez.
-  assert.equal((await newClient()('POST', '/api/dev/setup', { code, password: 'invasor' })).status, 409);
+  // Visitante não cria.
+  assert.equal((await call('POST', '/api/dev/setup', { password: 'senhadev' })).status, 403);
+  await login(db, call);
+  assert.equal((await call('POST', '/api/dev/setup', { password: '123' })).status, 400);
+  assert.equal((await call('POST', '/api/dev/setup', { password: 'senhadev' })).status, 200);
+  // Só uma vez.
+  assert.equal((await call('POST', '/api/dev/setup', { password: 'invasor' })).status, 409);
   const other = newClient();
   assert.equal((await other('POST', '/api/dev/login', { password: 'errada' })).status, 401);
   assert.equal((await other('POST', '/api/dev/login', { password: 'senhadev' })).status, 200);
-  assert.equal((await other('GET', '/api/dev/status')).body.ownerHasPassword, false);
+  assert.equal((await other('GET', '/api/dev/status')).body.ownerLogin, OWNER);
   // Sessão do desenvolvedor não abre o painel do dono.
   assert.equal((await other('GET', '/api/admin/bookings')).status, 401);
 });
@@ -195,8 +203,8 @@ test('área do desenvolvedor: código de instalação e login', async (t) => {
 test('bloqueia depois de muitas senhas erradas', async (t) => {
   const { server, call } = await start();
   t.after(() => server.close());
-  for (let i = 0; i < 10; i++) await call('POST', '/api/dev/setup', { code: 'X', password: 'senhadev' });
-  assert.equal((await call('POST', '/api/admin/login', { password: 'x' })).status, 429);
+  for (let i = 0; i < 10; i++) await call('POST', '/api/client/login', { login: 'x@x.com', password: 'errada' });
+  assert.equal((await call('POST', '/api/dev/login', { password: 'x' })).status, 429);
 });
 
 test('trocar a senha derruba o login em outros aparelhos', async (t) => {
@@ -204,7 +212,7 @@ test('trocar a senha derruba o login em outros aparelhos', async (t) => {
   t.after(() => server.close());
   await login(db, call);
   const other = newClient();
-  assert.equal((await other('POST', '/api/admin/login', { password: 'minhasenha' })).status, 200);
+  assert.equal((await ownerLogin(other, 'minhasenha')).status, 200);
   assert.equal((await other('GET', '/api/admin/bookings')).status, 200);
   await call('POST', '/api/admin/password', { currentPassword: 'minhasenha', newPassword: 'outrasenha' });
   assert.equal((await other('GET', '/api/admin/bookings')).status, 401);
@@ -332,7 +340,8 @@ test('esqueci minha senha: link por e-mail cria nova senha', async (t) => {
   assert.equal((await newClient()('POST', '/api/client/forgot', { email: ana.email })).status, 503);
 
   // Desenvolvedor configura o e-mail.
-  await call('POST', '/api/dev/setup', { code: await password.setupCode(db), password: 'senhadev' });
+  await login(db, call);
+  await call('POST', '/api/dev/setup', { password: 'senhadev' });
   assert.equal((await call('PUT', '/api/dev/email', { provider: 'gmail', user: 'loja@gmail.com', pass: 'abcd efgh ijkl mnop' })).status, 200);
   const cfg = await call('GET', '/api/dev/email');
   assert.equal(cfg.body.host, 'smtp.gmail.com');
@@ -388,7 +397,7 @@ test('login único: e-mail do dono no "Entrar" leva ao painel; cliente continua 
   assert.equal((await owner('POST', '/api/client/login', { login: 'dono@loja.com', password: 'errada' })).status, 401);
   const ok = await owner('POST', '/api/client/login', { login: ' DONO@loja.com ', password: 'donosenha' });
   assert.equal(ok.status, 200);
-  assert.deepEqual(ok.body, { owner: true, redirect: '/admin' });
+  assert.deepEqual(ok.body, { owner: true, redirect: '/admin', mustChange: false });
   assert.equal((await owner('GET', '/api/admin/bookings')).status, 200);
   // Cliente comum cadastra e entra pela mesma tela.
   const cli = newClient();

@@ -12,7 +12,7 @@ Site de agendamento de horários. O cliente escolhe um dia e um horário livre n
 - **Esqueci minha senha**: o cliente recebe por e-mail um link (válido por 1 hora) para criar uma senha nova.
 - Dois clientes nunca conseguem reservar o mesmo horário.
 
-**Painel do dono** (`/admin`, protegido por senha)
+**Painel do dono** (`/admin`, só abre para o dono logado; ele entra pela aba **Entrar** do site)
 - **Reservas**: lista das próximas reservas, com botões para cancelar, aceitar ou recusar, ligar e avisar o cliente pelo WhatsApp.
 - **Horários de atendimento**: dados do estabelecimento, duração de cada horário, antecedência mínima, quantos dias ficam abertos para reserva, expediente de cada dia da semana com pausa para almoço e a opção **Aprovar reservas manualmente**.
 - **Folgas**: fechar dias específicos (folgas, férias, feriados da cidade) e ver os **feriados nacionais**, que vêm sozinhos da [BrasilAPI](https://brasilapi.com.br) e ficam fechados na agenda (dá para abrir um feriado específico, ou desligar "Fechar nos feriados nacionais" em Horários de atendimento). Se a BrasilAPI estiver fora do ar, o site calcula os feriados nacionais sozinho.
@@ -52,8 +52,8 @@ Testes: `npm test` (precisam de um MongoDB local, ou defina `MONGODB_TEST_URI`; 
 Nenhuma senha fica no código nem no GitHub. Elas são criadas dentro do próprio site e guardadas no banco só como hash (ninguém consegue ler).
 
 **Sua senha (área do desenvolvedor, `/dev`)**
-1. Na primeira vez que o servidor sobe, ele mostra no log um **código de instalação** (ex.: `15931A50`).
-2. Abra `/dev`, digite o código e crie a sua senha. O código só vale uma vez.
+1. Entre como dono no site (aba **Entrar**), no mesmo navegador.
+2. Abra `/dev` e crie a sua senha. Isso só é feito uma vez. Não tem código nem nada no log.
 
 **Primeiro acesso do dono (sem código, sem mexer no Render)**
 1. Na primeira vez que alguém abre o site, aparece a tela **Bem-vindo! Cadastre o seu estabelecimento**. O dono preenche o nome do estabelecimento (e, se quiser, endereço e telefone), o e-mail dele e uma senha, e já cai no painel.
@@ -68,7 +68,7 @@ Nenhuma senha fica no código nem no GitHub. Elas são criadas dentro do própri
 
 **Senha dos clientes**: o cliente usa o botão **Esqueci minha senha** e recebe um link por e-mail. Para isso funcionar, configure em `/dev` a conta de e-mail que vai mandar as mensagens (veja abaixo). Se o cliente não tiver acesso ao e-mail, o dono ainda pode gerar uma senha provisória na aba **Clientes** do painel.
 
-**Esqueceu a sua senha do `/dev`?** Reinicie o servidor uma vez com `DEV_RESET=true`: um novo código de instalação aparece no log. Depois remova essa variável.
+**Esqueceu a sua senha do `/dev`?** Reinicie o servidor uma vez com `DEV_RESET=true`: a senha é apagada e você cria outra em `/dev` (entrando antes como dono). Depois remova essa variável.
 
 Depois de 10 senhas erradas, o site bloqueia novas tentativas daquele endereço por 15 minutos.
 
@@ -105,7 +105,7 @@ Pronto: cada nova reserva vira um evento no Google Agenda do dono (e no celular 
 
 ## Publicar na internet
 
-Rode em qualquer serviço com Node.js (ex.: Render) e defina `MONGODB_URI` com a connection string do banco (ex.: MongoDB Atlas) e `PUBLIC_URL` com o endereço do site. Depois do deploy, veja o código de instalação no log e abra `/dev` para criar sua senha.
+Rode em qualquer serviço com Node.js (ex.: Render) e defina `MONGODB_URI` com a connection string do banco (ex.: MongoDB Atlas) e `PUBLIC_URL` com o endereço do site. Depois do deploy, abra o site: a primeira tela é o cadastro do estabelecimento e do dono.
 
 ## Como funciona por dentro
 

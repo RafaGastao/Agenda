@@ -29,7 +29,8 @@ async function loadHome() {
     : st.ownerTemporary
       ? 'O dono ainda não entrou para trocar a senha provisória.'
       : `O dono já criou a senha dele${st.ownerLogin ? ` (entra pelo site com ${st.ownerLogin})` : ''}. Gere uma nova provisória só se ele esquecer a senha.`;
-  $('#gen').textContent = st.ownerHasPassword ? 'Gerar nova senha provisória' : 'Gerar senha provisória';
+  $('#gen').textContent = 'Gerar nova senha provisória';
+  $('#gen').classList.toggle('hidden', !st.ownerHasPassword);
   window.businessName = st.businessName;
   window.ownerLogin = st.ownerLogin;
   loadEmail();
@@ -38,9 +39,7 @@ async function loadHome() {
 $('#gen').addEventListener('click', async () => {
   if (!confirm('Gerar uma nova senha provisória? A senha atual do dono deixa de funcionar e ele terá que criar outra no próximo login.')) return;
   const { password } = await api('/api/dev/owner-password', { method: 'POST' });
-  const login = window.ownerLogin;
-  const panel = login ? `${location.origin}/#conta` : `${location.origin}/admin`;
-  message = `Olá! Seu acesso ao painel de agendamentos de ${window.businessName}:\n\n${panel}\n${login ? `E-mail: ${login}\n` : ''}Senha provisória: ${password}\n\nNo primeiro acesso você vai criar uma senha só sua.`;
+  message = `Olá! Seu acesso ao painel de agendamentos de ${window.businessName}:\n\n${location.origin}/#conta\nE-mail: ${window.ownerLogin}\nSenha provisória: ${password}\n\nEntre pela aba Entrar. No primeiro acesso você vai criar uma senha só sua.`;
   $('#gen-pw').textContent = password;
   $('#whats').href = `https://wa.me/?text=${encodeURIComponent(message)}`;
   $('#gen-result').classList.remove('hidden');
@@ -57,7 +56,7 @@ $('#setup-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   if ($('#setup-pw').value !== $('#setup-pw2').value) return showMsg($('#setup-msg'), 'As senhas não são iguais.', false);
   try {
-    await api('/api/dev/setup', { method: 'POST', body: JSON.stringify({ code: $('#setup-code').value, password: $('#setup-pw').value }) });
+    await api('/api/dev/setup', { method: 'POST', body: JSON.stringify({ password: $('#setup-pw').value }) });
     loadHome();
   } catch (err) {
     showMsg($('#setup-msg'), err.message, false);
@@ -162,7 +161,13 @@ $('#em-remove').addEventListener('click', async () => {
 
 (async () => {
   const me = await api('/api/dev/me');
-  if (!me.setupDone) show('setup');
+  if (!me.setupDone) {
+    show('setup');
+    if (!me.ownerLoggedIn) {
+      $('#setup-intro').innerHTML = 'Para criar a senha da área do desenvolvedor, <a href="/#conta">entre primeiro como dono no site</a> neste navegador e depois volte aqui.';
+      $('#setup-form button').disabled = true;
+    }
+  }
   else if (!me.loggedIn) show('login');
   else loadHome();
 })();

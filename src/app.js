@@ -55,8 +55,6 @@ async function createApp({ db, publicUrl, fetchHolidays }) {
   // (cliente ou visitante) volta para o site, na tela de Entrar.
   app.get(['/admin', '/admin.html', '/admin.js'], async (req, res, next) => {
     if (await isLoggedIn(req, 'owner')) return next();
-    // Instalação antiga, em que o dono ainda não tem e-mail de login: mantém a tela de senha do /admin.
-    if ((await password.exists(db, 'owner')) && !(await getKv(db, 'ownerLogin'))) return next();
     res.redirect(302, '/#conta');
   });
   app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
@@ -165,7 +163,7 @@ async function createApp({ db, publicUrl, fetchHolidays }) {
     if (tooManyFails(req)) return res.status(429).json({ error: TOO_MANY });
     if (!(await password.verify(db, 'owner', req.body?.password || ''))) return next();
     await setSession(req, res, 'owner');
-    res.json({ owner: true, redirect: '/admin' });
+    res.json({ owner: true, redirect: '/admin', mustChange: await password.isTemporary(db, 'owner') });
   });
 
   app.post('/api/client/register', async (req, res, next) => {
@@ -249,17 +247,6 @@ async function createApp({ db, publicUrl, fetchHolidays }) {
 
   // ---------- Painel do dono ----------
 
-  app.post('/api/admin/login', async (req, res) => {
-    if (tooManyFails(req)) return res.status(429).json({ error: TOO_MANY });
-    if (!(await password.exists(db, 'owner'))) return res.status(401).json({ error: 'O painel ainda não tem senha. Abra a página inicial do site para criar o acesso do dono.' });
-    if (!(await password.verify(db, 'owner', req.body?.password || ''))) {
-      registerFail(req);
-      return res.status(401).json({ error: 'Senha incorreta.' });
-    }
-    await setSession(req, res, 'owner');
-    res.json({ ok: true, mustChange: await password.isTemporary(db, 'owner') });
-  });
-
   app.post('/api/admin/logout', (req, res) => {
     clearSession(res, 'owner');
     res.json({ ok: true });
@@ -290,22 +277,18 @@ async function createApp({ db, publicUrl, fetchHolidays }) {
     res.json({
       setupDone: await password.exists(db, 'dev'),
       loggedIn: await isLoggedIn(req, 'dev'),
+      ownerLoggedIn: await isLoggedIn(req, 'owner'),
     });
   });
 
-  /** Primeiro acesso: cria a senha do desenvolvedor usando o código do log do servidor. */
+  /** Primeiro acesso ao /dev: só quem está logado como dono neste navegador cria a senha do desenvolvedor. */
   app.post('/api/dev/setup', async (req, res) => {
     if (await password.exists(db, 'dev')) return res.status(409).json({ error: 'A área do desenvolvedor já foi configurada.' });
-    if (tooManyFails(req)) return res.status(429).json({ error: TOO_MANY });
-    if (!(await password.checkSetupCode(db, req.body?.code || ''))) {
-      registerFail(req);
-      return res.status(400).json({ error: 'Código de instalação incorreto. Veja o log do servidor.' });
-    }
+    if (!(await isLoggedIn(req, 'owner'))) return res.status(403).json({ error: 'Entre primeiro como dono no site, neste navegador.' });
     const next = String(req.body?.password || '');
     const problem = checkNewPassword(next);
     if (problem) return res.status(400).json({ error: problem });
     await password.set(db, 'dev', next);
-    await password.consumeSetupCode(db);
     await setSession(req, res, 'dev');
     res.json({ ok: true });
   });
@@ -336,6 +319,7 @@ async function createApp({ db, publicUrl, fetchHolidays }) {
 
   /** Gera uma senha provisória para o dono (mostrada uma vez só). Derruba as sessões dele. */
   app.post('/api/dev/owner-password', requireDev, async (req, res) => {
+    if (!(await ownerLogin())) return res.status(409).json({ error: 'O dono ainda não criou o acesso. Ele faz isso na primeira vez que abre o site.' });
     const temp = password.generateTemporary();
     await password.set(db, 'owner', temp, { temporary: true });
     res.json({ password: temp });

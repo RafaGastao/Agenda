@@ -27,9 +27,9 @@ async function api(url, options = {}) {
 
 // ---------- Login e abas ----------
 
+/** Sem login de dono: volta para o site, na tela de Entrar. */
 function showLogin() {
-  $('#nav').classList.add('hidden');
-  document.querySelectorAll('main > section').forEach((s) => s.classList.toggle('hidden', s.id !== 'login'));
+  location.href = '/#conta';
 }
 
 let forcedChange = false;
@@ -40,7 +40,7 @@ function showChangePassword(forced) {
   document.querySelectorAll('main > section').forEach((s) => s.classList.toggle('hidden', s.id !== 'change-pw'));
   $('#pw-title').textContent = forced ? 'Crie sua senha' : 'Trocar senha';
   $('#pw-intro').textContent = forced
-    ? 'Este é seu primeiro acesso. Troque a senha provisória que você recebeu por uma senha só sua.'
+    ? 'Você entrou com uma senha provisória. Troque por uma senha só sua.'
     : 'A senha será trocada em todos os aparelhos.';
   $('#pw-cancel').classList.toggle('hidden', forced);
   $('#pw-msg').innerHTML = '';
@@ -75,19 +75,6 @@ function showTab(name) {
 }
 
 document.querySelectorAll('#nav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
-
-$('#login-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    const r = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: $('#password').value }) });
-    if (r.mustChange) $('#pw-current').value = $('#password').value;
-    $('#password').value = '';
-    if (r.mustChange) showChangePassword(true);
-    else showTab('reservas');
-  } catch (err) {
-    showMsg($('#login-msg'), err.message, false);
-  }
-});
 
 $('#logout').addEventListener('click', async () => {
   await api('/api/admin/logout', { method: 'POST' });
@@ -323,8 +310,7 @@ async function loadGoogle() {
   const params = new URLSearchParams(location.search);
   const g = params.get('google');
   const { loggedIn, mustChange, needsSetup } = await api('/api/admin/me');
-  if (needsSetup) { location.href = '/#conta'; return; } // primeiro acesso é feito na página inicial
-  if (!loggedIn) return showLogin();
+  if (needsSetup || !loggedIn) return showLogin(); // login e primeiro acesso ficam no site
   if (mustChange) return showChangePassword(true);
   if (g) {
     history.replaceState(null, '', '/admin');

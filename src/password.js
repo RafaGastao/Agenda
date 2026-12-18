@@ -2,10 +2,10 @@
 // tudo é salvo no banco, só como hash (scrypt).
 //
 // Duas contas:
-// - 'dev'   : você (quem cuida do site). Criada no primeiro acesso a /dev com o
-//             código de instalação que aparece no log do servidor.
-// - 'owner' : o dono do estabelecimento. Você gera uma senha provisória em /dev
-//             e manda para ele; no primeiro login ele é obrigado a trocar.
+// - 'dev'   : você (quem cuida do site). Criada no primeiro acesso a /dev, por
+//             quem já está logado como dono no mesmo navegador.
+// - 'owner' : o dono do estabelecimento. Criada por ele no primeiro acesso ao site.
+//             Se ele esquecer, você gera uma provisória em /dev.
 const crypto = require('node:crypto');
 const { getKv, setKv } = require('./db');
 
@@ -68,26 +68,7 @@ function generateTemporary() {
   return `${out.slice(0, 5)}-${out.slice(5)}`;
 }
 
-/** Código de instalação da área do desenvolvedor (mostrado no log do servidor). */
-async function setupCode(db, { renew = false } = {}) {
-  let code = await getKv(db, 'devSetupCode');
-  if (!code || renew) {
-    code = crypto.randomBytes(4).toString('hex').toUpperCase();
-    await setKv(db, 'devSetupCode', code);
-  }
-  return code;
-}
-
-async function checkSetupCode(db, code) {
-  const expected = await getKv(db, 'devSetupCode');
-  return !!expected && safeEqual(String(code).trim().toUpperCase(), expected);
-}
-
-async function consumeSetupCode(db) {
-  await setKv(db, 'devSetupCode', null);
-}
-
 module.exports = {
   hash, safeEqual, MIN_LENGTH, exists, isTemporary, version, verify, set, clear,
-  generateTemporary, setupCode, checkSetupCode, consumeSetupCode,
+  generateTemporary,
 };
