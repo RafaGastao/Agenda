@@ -21,7 +21,6 @@ async function createApp({ db, publicUrl, fetchHolidays }) {
   const app = express();
   app.set('trust proxy', true);
   app.use(express.json({ limit: '50kb' }));
-  app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 
   const secret = await getSessionSecret(db);
   const bookings = db.collection('bookings');
@@ -51,6 +50,16 @@ async function createApp({ db, publicUrl, fetchHolidays }) {
   function clearSession(res, who) {
     res.append('Set-Cookie', `${COOKIES[who]}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
   }
+
+  // A página do painel só abre para o dono logado. Qualquer outra pessoa
+  // (cliente ou visitante) volta para o site, na tela de Entrar.
+  app.get(['/admin', '/admin.html', '/admin.js'], async (req, res, next) => {
+    if (await isLoggedIn(req, 'owner')) return next();
+    // Instalação antiga, em que o dono ainda não tem e-mail de login: mantém a tela de senha do /admin.
+    if ((await password.exists(db, 'owner')) && !(await getKv(db, 'ownerLogin'))) return next();
+    res.redirect(302, '/#conta');
+  });
+  app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 
   // Limite simples contra quem tenta adivinhar senhas.
   const fails = new Map();

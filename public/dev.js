@@ -31,14 +31,16 @@ async function loadHome() {
       : `O dono já criou a senha dele${st.ownerLogin ? ` (entra pelo site com ${st.ownerLogin})` : ''}. Gere uma nova provisória só se ele esquecer a senha.`;
   $('#gen').textContent = st.ownerHasPassword ? 'Gerar nova senha provisória' : 'Gerar senha provisória';
   window.businessName = st.businessName;
+  window.ownerLogin = st.ownerLogin;
   loadEmail();
 }
 
 $('#gen').addEventListener('click', async () => {
   if (!confirm('Gerar uma nova senha provisória? A senha atual do dono deixa de funcionar e ele terá que criar outra no próximo login.')) return;
   const { password } = await api('/api/dev/owner-password', { method: 'POST' });
-  const panel = `${location.origin}/admin`;
-  message = `Olá! Seu acesso ao painel de agendamentos de ${window.businessName}:\n\n${panel}\nSenha provisória: ${password}\n\nNo primeiro acesso você vai criar uma senha só sua.`;
+  const login = window.ownerLogin;
+  const panel = login ? `${location.origin}/#conta` : `${location.origin}/admin`;
+  message = `Olá! Seu acesso ao painel de agendamentos de ${window.businessName}:\n\n${panel}\n${login ? `E-mail: ${login}\n` : ''}Senha provisória: ${password}\n\nNo primeiro acesso você vai criar uma senha só sua.`;
   $('#gen-pw').textContent = password;
   $('#whats').href = `https://wa.me/?text=${encodeURIComponent(message)}`;
   $('#gen-result').classList.remove('hidden');

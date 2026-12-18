@@ -461,3 +461,26 @@ test('feriados calculados sem a BrasilAPI', () => {
   assert.equal(names['2026-12-25'], 'Natal');
   assert.equal(names['2026-11-20'], 'Dia da consciência negra');
 });
+
+test('página do painel só abre para o dono; cliente e visitante voltam para o site', async (t) => {
+  const { server, call, newClient } = await start();
+  t.after(() => server.close());
+  await call('POST', '/api/owner/setup', { businessName: 'Loja', email: 'dono@loja.com', password: 'donosenha' });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const get = (path, cookie) => fetch(base + path, { redirect: 'manual', headers: cookie ? { cookie } : {} });
+  for (const path of ['/admin', '/admin.html', '/admin.js']) {
+    const r = await get(path);
+    assert.equal(r.status, 302, path);
+    assert.equal(r.headers.get('location'), '/#conta');
+  }
+  // Cliente logado também não vê.
+  const reg = await fetch(`${base}/api/client/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Ana', phone: '11988887777', email: 'ana@x.com', password: 'senhaana' }) });
+  const clientCookie = reg.headers.getSetCookie()[0].split(';')[0];
+  assert.equal((await get('/admin', clientCookie)).status, 302);
+  // Dono vê.
+  const login = await fetch(`${base}/api/client/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login: 'dono@loja.com', password: 'donosenha' }) });
+  const ownerCookie = login.headers.getSetCookie()[0].split(';')[0];
+  assert.equal((await get('/admin', ownerCookie)).status, 200);
+  assert.equal((await get('/admin', `${clientCookie}; ${ownerCookie}`)).status, 200);
+  void newClient;
+});
