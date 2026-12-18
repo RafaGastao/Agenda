@@ -7,6 +7,7 @@ let selectedDate = null;
 let client = null; // conta do cliente logado (ou null)
 let pendingTime = null; // horário escolhido antes de entrar na conta
 let ownerNeedsSetup = false; // site novo: o dono ainda não criou o acesso
+let ownerLoggedIn = false; // este navegador está no painel do dono
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -97,8 +98,9 @@ function openModal(time) {
   $('#form-msg').innerHTML = '';
   $('#confirm').disabled = false;
   // Precisa estar logado (e sem senha provisória) para reservar.
-  const ready = client && !client.mustChange;
-  $('#need-login').classList.toggle('hidden', !!ready);
+  const ready = !ownerLoggedIn && client && !client.mustChange;
+  $('#owner-cant-book').classList.toggle('hidden', !ownerLoggedIn);
+  $('#need-login').classList.toggle('hidden', !!ready || ownerLoggedIn);
   $('#booking-fields').classList.toggle('hidden', !ready);
   if (ready) $('#as-client').textContent = `Reservando como ${client.name} (${client.phone}).`;
   $('#modal').classList.remove('hidden');
@@ -147,7 +149,8 @@ $('#booking-form').addEventListener('submit', async (e) => {
 
 async function loadMe() {
   ({ client } = await api('/api/client/me'));
-  $('#tab-conta-btn').textContent = client ? `Minha conta (${client.name.split(' ')[0]})` : 'Entrar';
+  ownerLoggedIn = (await api('/api/admin/me').catch(() => ({}))).loggedIn === true;
+  $('#tab-conta-btn').textContent = ownerLoggedIn ? 'Meu painel' : client ? `Minha conta (${client.name.split(' ')[0]})` : 'Entrar';
 }
 
 function formatShort(dateStr) {
@@ -175,6 +178,7 @@ function afterLogin() {
 
 function showAccountPart(part) {
   $('#owner-setup').classList.toggle('hidden', part !== 'owner');
+  $('#acc-owner').classList.toggle('hidden', part !== 'owner-in');
   $('#acc-guest').classList.toggle('hidden', part !== 'guest');
   $('#acc-pw').classList.toggle('hidden', part !== 'pw');
   $('#acc-user').classList.toggle('hidden', part !== 'user');
@@ -191,6 +195,7 @@ function showPasswordForm(forced) {
 
 async function renderAccount() {
   if (ownerNeedsSetup) return showAccountPart('owner');
+  if (ownerLoggedIn) return showAccountPart('owner-in');
   if (!client) return showAccountPart('guest');
   if (client.mustChange) return showPasswordForm(true);
   showAccountPart('user');
@@ -299,6 +304,12 @@ $('#acc-logout').addEventListener('click', async () => {
   await loadMe();
   renderAccount();
 });
+$('#go-owner').addEventListener('click', () => { closeModal(); showTab('conta'); });
+$('#owner-logout').addEventListener('click', async () => {
+  await api('/api/admin/logout', { method: 'POST' });
+  await loadMe();
+  renderAccount();
+});
 $('#go-login').addEventListener('click', () => {
   pendingTime = selectedTime;
   closeModal();
@@ -338,7 +349,6 @@ $('#forgot-form').addEventListener('submit', async (e) => {
 loadInfo().catch(() => {});
 Promise.all([
   loadMe().catch(() => {}),
-  api('/api/admin/me').then((r) => $('#panel-link').classList.toggle('hidden', !r.loggedIn)).catch(() => {}),
   api('/api/owner/status').then((r) => { ownerNeedsSetup = r.needsSetup; }).catch(() => {}),
 ]).finally(() => {
   const tab = location.hash.slice(1);

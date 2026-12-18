@@ -45,6 +45,8 @@ async function createApp({ db, publicUrl }) {
     const value = `${exp}.${ver}.${sign(`${who}.${exp}.${ver}`)}`;
     const secure = req.secure ? '; Secure' : '';
     res.append('Set-Cookie', `${COOKIES[who]}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure}`);
+    // Uma pessoa por navegador: entrar como dono sai da conta de cliente.
+    if (who === 'owner') res.append('Set-Cookie', 'agenda_cliente=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
   }
 
   function clearSession(res, who) {

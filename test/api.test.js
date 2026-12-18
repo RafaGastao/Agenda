@@ -394,3 +394,25 @@ test('login único: e-mail do dono no "Entrar" leva ao painel; cliente continua 
   assert.equal(c.body.client.name, 'Ana');
   assert.equal((await cli('GET', '/api/admin/bookings')).status, 401);
 });
+
+test('rotas protegidas: cliente não entra no painel, e dono e cliente não se misturam no mesmo navegador', async (t) => {
+  const { server, call, newClient } = await start();
+  t.after(() => server.close());
+  await call('POST', '/api/owner/setup', { businessName: 'Loja', email: 'dono@loja.com', password: 'donosenha' });
+  const browser = newClient();
+  // Cliente logado não acessa nada do painel.
+  await browser('POST', '/api/client/register', { name: 'Ana', phone: '11988887777', email: 'ana@x.com', password: 'senhaana' });
+  for (const path of ['/api/admin/bookings', '/api/admin/settings', '/api/admin/clients']) {
+    assert.equal((await browser('GET', path)).status, 401, path);
+  }
+  assert.equal((await browser('GET', '/api/admin/me')).body.loggedIn, false);
+  // Entrou como dono no mesmo navegador: sai da conta de cliente.
+  await browser('POST', '/api/client/login', { login: 'dono@loja.com', password: 'donosenha' });
+  assert.equal((await browser('GET', '/api/admin/me')).body.loggedIn, true);
+  assert.equal((await browser('GET', '/api/client/me')).body.client, null);
+  // Entrou como cliente de novo: sai do painel.
+  await browser('POST', '/api/client/login', { login: 'ana@x.com', password: 'senhaana' });
+  assert.equal((await browser('GET', '/api/client/me')).body.client.name, 'Ana');
+  assert.equal((await browser('GET', '/api/admin/me')).body.loggedIn, false);
+  assert.equal((await browser('GET', '/api/admin/bookings')).status, 401);
+});

@@ -54,6 +54,8 @@ function mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY
     const payload = `${client.id}.${exp}.${client.version}`;
     const secure = req.secure ? '; Secure' : '';
     res.append('Set-Cookie', `${COOKIE}=${payload}.${sign(`client.${payload}`)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure}`);
+    // Uma pessoa por navegador: entrar como cliente sai do painel do dono.
+    res.append('Set-Cookie', 'agenda_admin=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
   }
 
   /** Cliente logado (ou null). */
