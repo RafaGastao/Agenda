@@ -110,6 +110,7 @@ async function createApp({ db, publicUrl }) {
 
   app.post('/api/owner/setup', async (req, res) => {
     if (await password.exists(db, 'owner')) return res.status(409).json({ error: 'O acesso do dono já foi criado. Use o Entrar.' });
+    if (!String(req.body?.businessName || '').trim()) return res.status(400).json({ error: 'Informe o nome do estabelecimento.' });
     const email = cleanEmail(req.body?.email);
     if (!email) return res.status(400).json({ error: 'E-mail inválido.' });
     const next = String(req.body?.password || '');
@@ -121,6 +122,15 @@ async function createApp({ db, publicUrl }) {
     if (!claimed.upsertedCount && (await getKv(db, 'ownerClaim')) !== email) return res.status(409).json({ error: 'O acesso do dono já foi criado. Use o Entrar.' });
     await setKv(db, 'ownerLogin', email);
     await password.set(db, 'owner', next);
+    // Dados do estabelecimento preenchidos no mesmo cadastro.
+    const text = (v, max) => String(v ?? '').trim().slice(0, max);
+    const current = await getSettings(db);
+    await setKv(db, 'settings', {
+      ...current,
+      businessName: text(req.body?.businessName, 80) || current.businessName,
+      address: text(req.body?.address, 150) || current.address,
+      phone: text(req.body?.phone, 30) || current.phone,
+    });
     await setSession(req, res, 'owner');
     res.status(201).json({ ok: true, redirect: '/admin' });
   });

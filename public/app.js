@@ -248,7 +248,10 @@ $('#owner-setup').addEventListener('submit', async (e) => {
     const r = await api('/api/owner/setup', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: $('#o-email').value, password: $('#o-pw').value }),
+      body: JSON.stringify({
+        businessName: $('#o-biz').value, address: $('#o-address').value, phone: $('#o-phone').value,
+        email: $('#o-email').value, password: $('#o-pw').value,
+      }),
     });
     location.href = r.redirect;
   } catch (err) {

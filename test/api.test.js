@@ -359,16 +359,19 @@ test('primeiro acesso do dono pelo site, sem código: só o primeiro cadastro va
   t.after(() => server.close());
   assert.equal((await call('GET', '/api/owner/status')).body.needsSetup, true);
   assert.equal((await call('GET', '/api/admin/me')).body.needsSetup, true);
-  assert.equal((await call('POST', '/api/owner/setup', { email: 'nao-e-email', password: 'donosenha' })).status, 400);
-  assert.equal((await call('POST', '/api/owner/setup', { email: 'dono@loja.com', password: '123' })).status, 400);
-  const r = await call('POST', '/api/owner/setup', { email: 'Dono@Loja.com', password: 'donosenha' });
+  assert.equal((await call('POST', '/api/owner/setup', { email: 'dono@loja.com', password: 'donosenha' })).status, 400);
+  assert.equal((await call('POST', '/api/owner/setup', { businessName: 'Loja', email: 'nao-e-email', password: 'donosenha' })).status, 400);
+  assert.equal((await call('POST', '/api/owner/setup', { businessName: 'Loja', email: 'dono@loja.com', password: '123' })).status, 400);
+  const r = await call('POST', '/api/owner/setup', { businessName: 'Barbearia do Zé', phone: '(11) 3333-4444', email: 'Dono@Loja.com', password: 'donosenha' });
   assert.equal(r.status, 201);
   assert.equal(r.body.redirect, '/admin');
+  assert.equal((await call('GET', '/api/info')).body.businessName, 'Barbearia do Zé');
+  assert.equal((await call('GET', '/api/info')).body.phone, '(11) 3333-4444');
   // Já entra logado no painel.
   assert.equal((await call('GET', '/api/admin/bookings')).status, 200);
   assert.equal((await call('GET', '/api/owner/status')).body.needsSetup, false);
   // Ninguém mais consegue criar o acesso do dono.
-  assert.equal((await newClient()('POST', '/api/owner/setup', { email: 'invasor@x.com', password: 'invasor1' })).status, 409);
+  assert.equal((await newClient()('POST', '/api/owner/setup', { businessName: 'X', email: 'invasor@x.com', password: 'invasor1' })).status, 409);
   // Cliente não pode usar o e-mail do dono.
   assert.equal((await newClient()('POST', '/api/client/register', { name: 'X', phone: '11999990000', email: 'dono@loja.com', password: 'abcdef' })).status, 409);
 });
@@ -376,7 +379,7 @@ test('primeiro acesso do dono pelo site, sem código: só o primeiro cadastro va
 test('login único: e-mail do dono no "Entrar" leva ao painel; cliente continua normal', async (t) => {
   const { server, call, newClient } = await start();
   t.after(() => server.close());
-  await call('POST', '/api/owner/setup', { email: 'dono@loja.com', password: 'donosenha' });
+  await call('POST', '/api/owner/setup', { businessName: 'Loja', email: 'dono@loja.com', password: 'donosenha' });
   const owner = newClient();
   assert.equal((await owner('POST', '/api/client/login', { login: 'dono@loja.com', password: 'errada' })).status, 401);
   const ok = await owner('POST', '/api/client/login', { login: ' DONO@loja.com ', password: 'donosenha' });

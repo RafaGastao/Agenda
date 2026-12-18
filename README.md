@@ -56,7 +56,7 @@ Nenhuma senha fica no código nem no GitHub. Elas são criadas dentro do própri
 2. Abra `/dev`, digite o código e crie a sua senha. O código só vale uma vez.
 
 **Primeiro acesso do dono (sem código, sem mexer no Render)**
-1. Na primeira vez que alguém abre o site, aparece a tela **Bem-vindo! Crie o seu acesso**. O dono digita o e-mail dele e cria uma senha, e já cai no painel.
+1. Na primeira vez que alguém abre o site, aparece a tela **Bem-vindo! Cadastre o seu estabelecimento**. O dono preenche o nome do estabelecimento (e, se quiser, endereço e telefone), o e-mail dele e uma senha, e já cai no painel.
 2. Só o primeiro cadastro é aceito. Depois disso essa tela some e ninguém mais consegue criar o acesso do dono. Por isso, abra o site (ou mande o dono abrir) logo depois de publicar.
 3. Dali em diante o dono entra pela aba **Entrar** do próprio site, com o mesmo e-mail e senha, igual aos clientes: o site reconhece que é o dono e leva para o painel. Os clientes continuam criando conta e entrando pela mesma aba.
 
