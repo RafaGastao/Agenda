@@ -1,0 +1,13 @@
+# Configuração do Render (Blueprint). Opcional: dá para criar o serviço pelo painel também.
+services:
+  - type: web
+    name: agenda
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: MONGODB_URI
+        sync: false # você cola a connection string do Atlas no painel do Render
+      - key: PUBLIC_URL
+        sync: false

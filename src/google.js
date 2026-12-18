@@ -19,17 +19,17 @@ function calendarId() {
   return process.env.GOOGLE_CALENDAR_ID || 'primary';
 }
 
-function status(db) {
-  const saved = getKv(db, 'google');
+async function status(db) {
+  const saved = await getKv(db, 'google');
   return { configured: !!credentials(), connected: !!(saved && saved.refreshToken), calendarId: calendarId() };
 }
 
 /** Monta o link para o dono autorizar o acesso à agenda dele. */
-function authUrl(db, redirectUri) {
+async function authUrl(db, redirectUri) {
   const creds = credentials();
   if (!creds) throw new Error('GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET não configurados');
   const state = crypto.randomBytes(16).toString('hex');
-  setKv(db, 'googleOauthState', state);
+  await setKv(db, 'googleOauthState', state);
   const params = new URLSearchParams({
     client_id: creds.clientId,
     redirect_uri: redirectUri,
@@ -55,9 +55,9 @@ async function postToken(body) {
 
 /** Troca o código de autorização pelo refresh token e salva. */
 async function handleCallback(db, { code, state, redirectUri }) {
-  const expected = getKv(db, 'googleOauthState');
+  const expected = await getKv(db, 'googleOauthState');
   if (!expected || state !== expected) throw new Error('Estado inválido; tente conectar de novo.');
-  setKv(db, 'googleOauthState', null);
+  await setKv(db, 'googleOauthState', null);
   const creds = credentials();
   const data = await postToken({
     code,
@@ -67,12 +67,12 @@ async function handleCallback(db, { code, state, redirectUri }) {
     grant_type: 'authorization_code',
   });
   if (!data.refresh_token) throw new Error('O Google não devolveu refresh token; remova o acesso do app na conta Google e conecte de novo.');
-  setKv(db, 'google', { refreshToken: data.refresh_token });
+  await setKv(db, 'google', { refreshToken: data.refresh_token });
   cachedToken = { token: data.access_token, expiresAt: Date.now() + (data.expires_in - 60) * 1000 };
 }
 
-function disconnect(db) {
-  setKv(db, 'google', null);
+async function disconnect(db) {
+  await setKv(db, 'google', null);
   cachedToken = null;
 }
 
@@ -80,7 +80,7 @@ let cachedToken = null;
 
 async function accessToken(db) {
   if (cachedToken && cachedToken.expiresAt > Date.now()) return cachedToken.token;
-  const saved = getKv(db, 'google');
+  const saved = await getKv(db, 'google');
   const creds = credentials();
   if (!saved || !saved.refreshToken || !creds) return null;
   const data = await postToken({
@@ -129,7 +129,7 @@ async function syncBooking(db, settings, booking) {
   try {
     const created = await api(db, 'POST', `/calendars/${encodeURIComponent(calendarId())}/events`, eventFor(settings, booking));
     if (created && created.id) {
-      db.prepare('UPDATE bookings SET google_event_id = ? WHERE id = ?').run(created.id, booking.id);
+      await db.collection('bookings').updateOne({ id: booking.id }, { $set: { google_event_id: created.id } });
       return true;
     }
   } catch (err) {

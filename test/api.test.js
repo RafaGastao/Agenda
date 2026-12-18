@@ -1,18 +1,30 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { openDb, setKv, getSettings } = require('../src/db');
+const crypto = require('node:crypto');
+const { openDb, closeDb, setKv, getSettings } = require('../src/db');
 const { createApp } = require('../src/app');
 const password = require('../src/password');
 
+// Os testes precisam de um MongoDB (local ou MONGODB_TEST_URI). Cada teste usa um banco novo, apagado no fim.
+const TEST_URI = process.env.MONGODB_TEST_URI || 'mongodb://127.0.0.1:27017';
+
 async function start() {
-  const db = openDb(':memory:');
+  const db = await openDb(TEST_URI, `agenda_test_${crypto.randomBytes(6).toString('hex')}`);
   // Abre todos os dias, o dia inteiro, para os testes não dependerem do relógio.
-  const s = getSettings(db);
+  const s = await getSettings(db);
   const weekly = {};
   for (let d = 0; d < 7; d++) weekly[d] = { open: true, start: '00:00', end: '23:59', breakStart: '', breakEnd: '' };
-  setKv(db, 'settings', { ...s, weekly, minNoticeMinutes: 0, slotMinutes: 30, requireApproval: false });
-  const app = createApp({ db });
+  await setKv(db, 'settings', { ...s, weekly, minNoticeMinutes: 0, slotMinutes: 30, requireApproval: false });
+  const app = await createApp({ db });
   const server = await new Promise((resolve) => { const srv = app.listen(0, () => resolve(srv)); });
+  // Fechar o servidor também apaga o banco do teste e fecha a conexão.
+  const closeServer = server.close.bind(server);
+  server.close = async () => {
+    closeServer();
+    server.closeAllConnections();
+    await db.dropDatabase();
+    await closeDb(db);
+  };
   const base = `http://127.0.0.1:${server.address().port}`;
   // Cada "cliente" guarda o próprio cookie, como um aparelho diferente.
   const newClient = () => {
@@ -36,7 +48,7 @@ async function start() {
 
 /** Desenvolvedor configura o /dev e gera a senha provisória do dono. */
 async function devSetup(db, call) {
-  const code = password.setupCode(db);
+  const code = await password.setupCode(db);
   await call('POST', '/api/dev/setup', { code, password: 'senhadev' });
   return (await call('POST', '/api/dev/owner-password')).body.password;
 }
@@ -83,6 +95,24 @@ test('cliente reserva e o horário deixa de aparecer livre', async (t) => {
 
   const { body } = await call('GET', `/api/slots?date=${date}`);
   assert.equal(body.slots.find((s) => s.time === time).available, false);
+});
+
+test('duas pessoas no mesmo horário ao mesmo tempo: só uma consegue, e o horário volta se cancelar', async (t) => {
+  const { server, call, newClient } = await start();
+  t.after(() => server.close());
+  const { date, time } = await firstFreeSlot(call);
+  await registerClient(call, 'Ana');
+  const bia = newClient();
+  await registerClient(bia, 'Bia');
+
+  const results = await Promise.all([call, bia].map((c) => c('POST', '/api/bookings', { date, time })));
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
+
+  const winner = results[0].status === 201 ? call : bia;
+  const loser = winner === call ? bia : call;
+  const { body: { bookings } } = await winner('GET', '/api/client/bookings');
+  assert.equal((await winner('DELETE', `/api/client/bookings/${bookings[0].id}`)).status, 200);
+  assert.equal((await loser('POST', '/api/bookings', { date, time })).status, 201);
 });
 
 test('é preciso ter conta para reservar', async (t) => {
@@ -146,7 +176,7 @@ test('área do desenvolvedor: código de instalação e login', async (t) => {
   assert.deepEqual((await call('GET', '/api/dev/me')).body, { setupDone: false, loggedIn: false });
   assert.equal((await call('POST', '/api/dev/owner-password')).status, 401);
   assert.equal((await call('POST', '/api/dev/setup', { code: 'ERRADO', password: 'senhadev' })).status, 400);
-  const code = password.setupCode(db);
+  const code = await password.setupCode(db);
   assert.equal((await call('POST', '/api/dev/setup', { code, password: 'senhadev' })).status, 200);
   // Código só vale uma vez.
   assert.equal((await newClient()('POST', '/api/dev/setup', { code, password: 'invasor' })).status, 409);
@@ -298,7 +328,7 @@ test('esqueci minha senha: link por e-mail cria nova senha', async (t) => {
   assert.equal((await newClient()('POST', '/api/client/forgot', { email: ana.email })).status, 503);
 
   // Desenvolvedor configura o e-mail.
-  await call('POST', '/api/dev/setup', { code: password.setupCode(db), password: 'senhadev' });
+  await call('POST', '/api/dev/setup', { code: await password.setupCode(db), password: 'senhadev' });
   assert.equal((await call('PUT', '/api/dev/email', { provider: 'gmail', user: 'loja@gmail.com', pass: 'abcd efgh ijkl mnop' })).status, 200);
   const cfg = await call('GET', '/api/dev/email');
   assert.equal(cfg.body.host, 'smtp.gmail.com');

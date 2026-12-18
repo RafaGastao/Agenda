@@ -23,35 +23,40 @@ function safeEqual(a, b) {
 
 const saved = (db, who) => getKv(db, `password:${who}`);
 
-function exists(db, who) {
-  return !!saved(db, who);
+async function exists(db, who) {
+  return !!(await saved(db, who));
 }
 
 /** Dono ainda está com a senha provisória? */
-function isTemporary(db, who) {
-  const s = saved(db, who);
+async function isTemporary(db, who) {
+  const s = await saved(db, who);
   return !!(s && s.temporary);
 }
 
 /** Versão da senha: muda a cada troca e derruba sessões antigas. */
-function version(db, who) {
-  return getKv(db, `passwordVersion:${who}`) || 0;
+async function version(db, who) {
+  return (await getKv(db, `passwordVersion:${who}`)) || 0;
 }
 
-function verify(db, who, password) {
-  const s = saved(db, who);
+async function verify(db, who, password) {
+  const s = await saved(db, who);
   if (!s) return false;
   return safeEqual(hash(password, s.salt).hash, s.hash);
 }
 
-function set(db, who, password, { temporary = false } = {}) {
-  setKv(db, `password:${who}`, { ...hash(password), temporary });
-  setKv(db, `passwordVersion:${who}`, version(db, who) + 1);
+/** Soma 1 na versão de forma atômica. */
+async function bumpVersion(db, who) {
+  await db.collection('kv').updateOne({ _id: `passwordVersion:${who}` }, { $inc: { value: 1 } }, { upsert: true });
 }
 
-function clear(db, who) {
-  setKv(db, `password:${who}`, null);
-  setKv(db, `passwordVersion:${who}`, version(db, who) + 1);
+async function set(db, who, password, { temporary = false } = {}) {
+  await setKv(db, `password:${who}`, { ...hash(password), temporary });
+  await bumpVersion(db, who);
+}
+
+async function clear(db, who) {
+  await setKv(db, `password:${who}`, null);
+  await bumpVersion(db, who);
 }
 
 /** Senha provisória fácil de digitar no celular (sem 0/O, 1/l/I). */
@@ -64,22 +69,22 @@ function generateTemporary() {
 }
 
 /** Código de instalação da área do desenvolvedor (mostrado no log do servidor). */
-function setupCode(db, { renew = false } = {}) {
-  let code = getKv(db, 'devSetupCode');
+async function setupCode(db, { renew = false } = {}) {
+  let code = await getKv(db, 'devSetupCode');
   if (!code || renew) {
     code = crypto.randomBytes(4).toString('hex').toUpperCase();
-    setKv(db, 'devSetupCode', code);
+    await setKv(db, 'devSetupCode', code);
   }
   return code;
 }
 
-function checkSetupCode(db, code) {
-  const expected = getKv(db, 'devSetupCode');
+async function checkSetupCode(db, code) {
+  const expected = await getKv(db, 'devSetupCode');
   return !!expected && safeEqual(String(code).trim().toUpperCase(), expected);
 }
 
-function consumeSetupCode(db) {
-  setKv(db, 'devSetupCode', null);
+async function consumeSetupCode(db) {
+  await setKv(db, 'devSetupCode', null);
 }
 
 module.exports = {
