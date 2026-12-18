@@ -6,6 +6,7 @@ const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', '
 let selectedDate = null;
 let client = null; // conta do cliente logado (ou null)
 let pendingTime = null; // horário escolhido antes de entrar na conta
+let ownerNeedsSetup = false; // site novo: o dono ainda não criou o acesso
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -146,7 +147,7 @@ $('#booking-form').addEventListener('submit', async (e) => {
 
 async function loadMe() {
   ({ client } = await api('/api/client/me'));
-  $('#tab-conta-btn').textContent = client ? `Minha conta (${client.name.split(' ')[0]})` : 'Minha conta';
+  $('#tab-conta-btn').textContent = client ? `Minha conta (${client.name.split(' ')[0]})` : 'Entrar';
 }
 
 function formatShort(dateStr) {
@@ -173,6 +174,7 @@ function afterLogin() {
 }
 
 function showAccountPart(part) {
+  $('#owner-setup').classList.toggle('hidden', part !== 'owner');
   $('#acc-guest').classList.toggle('hidden', part !== 'guest');
   $('#acc-pw').classList.toggle('hidden', part !== 'pw');
   $('#acc-user').classList.toggle('hidden', part !== 'user');
@@ -188,6 +190,7 @@ function showPasswordForm(forced) {
 }
 
 async function renderAccount() {
+  if (ownerNeedsSetup) return showAccountPart('owner');
   if (!client) return showAccountPart('guest');
   if (client.mustChange) return showPasswordForm(true);
   showAccountPart('user');
@@ -221,17 +224,38 @@ async function renderAccount() {
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    ({ client } = await api('/api/client/login', {
+    const r = await api('/api/client/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ login: $('#l-login').value, password: $('#l-pw').value }),
-    }));
+    });
+    // É o dono: vai direto para o painel dele.
+    if (r.owner) { location.href = r.redirect; return; }
+    ({ client } = r);
     if (client.mustChange) $('#c-current').value = $('#l-pw').value;
     $('#l-pw').value = '';
     await loadMe();
     if (!afterLogin()) renderAccount();
   } catch (err) {
     showMsg($('#login-msg'), err.message, false);
+  }
+});
+
+$('#owner-setup').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if ($('#o-pw').value !== $('#o-pw2').value) return showMsg($('#owner-setup-msg'), 'As senhas não são iguais.', false);
+  try {
+    const r = await api('/api/owner/setup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        businessName: $('#o-biz').value, address: $('#o-address').value, phone: $('#o-phone').value,
+        email: $('#o-email').value, password: $('#o-pw').value,
+      }),
+    });
+    location.href = r.redirect;
+  } catch (err) {
+    showMsg($('#owner-setup-msg'), err.message, false);
   }
 });
 
@@ -312,7 +336,13 @@ $('#forgot-form').addEventListener('submit', async (e) => {
 });
 
 loadInfo().catch(() => {});
-loadMe().catch(() => {}).finally(() => {
+Promise.all([
+  loadMe().catch(() => {}),
+  api('/api/admin/me').then((r) => $('#panel-link').classList.toggle('hidden', !r.loggedIn)).catch(() => {}),
+  api('/api/owner/status').then((r) => { ownerNeedsSetup = r.needsSetup; }).catch(() => {}),
+]).finally(() => {
   const tab = location.hash.slice(1);
+  // Site acabou de ser publicado: abre direto a tela para o dono criar o acesso.
+  if (ownerNeedsSetup) return showTab('conta');
   showTab(['horarios', 'conta'].includes(tab) ? tab : 'inicio');
 });

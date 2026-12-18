@@ -25,10 +25,10 @@ async function loadHome() {
   show('home');
   const st = await api('/api/dev/status');
   $('#owner-status').textContent = !st.ownerHasPassword
-    ? 'O dono ainda não tem senha. Gere uma senha provisória e envie para ele.'
+    ? 'O dono ainda não criou o acesso. Na primeira vez que ele abrir o site, aparece a tela para ele criar e-mail e senha.'
     : st.ownerTemporary
       ? 'O dono ainda não entrou para trocar a senha provisória.'
-      : 'O dono já criou a senha dele. Gere uma nova provisória só se ele esquecer a senha.';
+      : `O dono já criou a senha dele${st.ownerLogin ? ` (entra pelo site com ${st.ownerLogin})` : ''}. Gere uma nova provisória só se ele esquecer a senha.`;
   $('#gen').textContent = st.ownerHasPassword ? 'Gerar nova senha provisória' : 'Gerar senha provisória';
   window.businessName = st.businessName;
   loadEmail();

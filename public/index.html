@@ -14,7 +14,8 @@
       <nav class="tabs">
         <button data-tab="inicio" class="active">Início</button>
         <button data-tab="horarios">Horários</button>
-        <button data-tab="conta" id="tab-conta-btn">Minha conta</button>
+        <button data-tab="conta" id="tab-conta-btn">Entrar</button>
+        <a href="/admin" id="panel-link" class="hidden" style="align-self:center;color:inherit;margin-left:auto">Meu painel</a>
       </nav>
     </div>
   </header>
@@ -41,10 +42,31 @@
       </div>
     </section>
     <section id="tab-conta" class="hidden">
+      <!-- Primeiro acesso do dono (só aparece enquanto o dono não criou o acesso) -->
+      <form class="card hidden" id="owner-setup">
+        <h2>Bem-vindo! Cadastre o seu estabelecimento</h2>
+        <p class="muted">Este é o primeiro acesso ao seu site de agendamento. Preencha os dados do seu estabelecimento e crie o e-mail e a senha que você vai usar para entrar no seu painel. Depois, é só tocar em <strong>Entrar</strong> com esse e-mail e senha.</p>
+        <label for="o-biz">Nome do estabelecimento</label>
+        <input id="o-biz" required maxlength="80" placeholder="Ex.: Barbearia do Zé">
+        <label for="o-address">Endereço (opcional)</label>
+        <input id="o-address" maxlength="150" autocomplete="street-address">
+        <label for="o-phone">Telefone / WhatsApp (opcional)</label>
+        <input id="o-phone" type="tel" maxlength="30" autocomplete="tel" placeholder="(11) 99999-9999">
+        <label for="o-email">Seu e-mail (para entrar no painel)</label>
+        <input id="o-email" type="email" required maxlength="120" autocomplete="username">
+        <label for="o-pw">Crie uma senha (mínimo 6 caracteres)</label>
+        <input id="o-pw" type="password" required minlength="6" autocomplete="new-password">
+        <label for="o-pw2">Repita a senha</label>
+        <input id="o-pw2" type="password" required minlength="6" autocomplete="new-password">
+        <div id="owner-setup-msg"></div>
+        <button class="btn" style="margin-top:12px">Cadastrar e abrir meu painel</button>
+      </form>
+
       <!-- Sem login -->
       <div id="acc-guest">
         <form class="card" id="login-form">
           <h2>Entrar</h2>
+          <p class="muted">Clientes e dono do estabelecimento entram por aqui.</p>
           <label for="l-login">Telefone ou e-mail</label>
           <input id="l-login" required autocomplete="username" placeholder="(11) 99999-9999 ou voce@email.com">
           <label for="l-pw">Senha</label>
