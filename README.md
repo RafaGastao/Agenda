@@ -55,11 +55,15 @@ Nenhuma senha fica no código nem no GitHub. Elas são criadas dentro do própri
 1. Na primeira vez que o servidor sobe, ele mostra no log um **código de instalação** (ex.: `15931A50`).
 2. Abra `/dev`, digite o código e crie a sua senha. O código só vale uma vez.
 
-**Senha do dono**
+**Primeiro acesso do dono (sem código, sem mexer no Render)**
+1. Na primeira vez que alguém abre o site, aparece a tela **Bem-vindo! Crie o seu acesso**. O dono digita o e-mail dele e cria uma senha, e já cai no painel.
+2. Só o primeiro cadastro é aceito. Depois disso essa tela some e ninguém mais consegue criar o acesso do dono. Por isso, abra o site (ou mande o dono abrir) logo depois de publicar.
+3. Dali em diante o dono entra pela aba **Entrar** do próprio site, com o mesmo e-mail e senha, igual aos clientes: o site reconhece que é o dono e leva para o painel. Os clientes continuam criando conta e entrando pela mesma aba.
+
+**Se o dono esquecer a senha**
 1. Em `/dev`, clique em **Gerar senha provisória**. A senha aparece uma única vez, com botões para copiar a mensagem ou mandar pelo WhatsApp.
-2. No primeiro login em `/admin`, o dono é obrigado a criar uma senha só dele. A provisória deixa de funcionar.
+2. No próximo login (aba **Entrar** do site, com o e-mail dele e a provisória), o dono é obrigado a criar uma senha só dele. A provisória deixa de funcionar.
 3. O dono pode trocar a senha quando quiser no botão **Trocar senha**; ao trocar, os outros aparelhos dele são desconectados.
-4. Se o dono esquecer a senha, gere uma nova provisória em `/dev`.
 
 **Senha dos clientes**: o cliente usa o botão **Esqueci minha senha** e recebe um link por e-mail. Para isso funcionar, configure em `/dev` a conta de e-mail que vai mandar as mensagens (veja abaixo). Se o cliente não tiver acesso ao e-mail, o dono ainda pode gerar uma senha provisória na aba **Clientes** do painel.
 

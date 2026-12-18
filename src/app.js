@@ -1,7 +1,7 @@
 const path = require('node:path');
 const crypto = require('node:crypto');
 const express = require('express');
-const { getSettings, setKv, getSessionSecret, nextId, nowText, isDuplicate } = require('./db');
+const { getSettings, getKv, setKv, getSessionSecret, nextId, nowText, isDuplicate } = require('./db');
 const { slotsForDate, isValidDate, addDays, nowLocal, toMinutes } = require('./slots');
 const google = require('./google');
 const mail = require('./mail');
@@ -93,6 +93,55 @@ async function createApp({ db, publicUrl }) {
   }
 
   const baseUrl = (req) => publicUrl || `${req.protocol}://${req.get('host')}`;
+  // ---------- Dono: primeiro acesso e login pela mesma tela dos clientes ----------
+  // O dono entra pelo "Entrar" do próprio site, com o e-mail dele. No primeiro
+  // acesso (quando ainda não existe senha do dono) o site mostra a tela
+  // "Primeiro acesso do dono" para ele criar e-mail e senha. Só o primeiro
+  // cadastro é aceito; depois disso a tela some.
+  const cleanEmail = (raw) => {
+    const email = String(raw || '').trim().toLowerCase();
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 120 ? email : null;
+  };
+  const ownerLogin = () => getKv(db, 'ownerLogin');
+
+  app.get('/api/owner/status', async (req, res) => {
+    res.json({ needsSetup: !(await password.exists(db, 'owner')) });
+  });
+
+  app.post('/api/owner/setup', async (req, res) => {
+    if (await password.exists(db, 'owner')) return res.status(409).json({ error: 'O acesso do dono já foi criado. Use o Entrar.' });
+    const email = cleanEmail(req.body?.email);
+    if (!email) return res.status(400).json({ error: 'E-mail inválido.' });
+    const next = String(req.body?.password || '');
+    const problem = checkNewPassword(next);
+    if (problem) return res.status(400).json({ error: problem });
+    if (await db.collection('clients').findOne({ email })) return res.status(409).json({ error: 'Esse e-mail já é de um cliente. Use outro e-mail.' });
+    // Grava de forma atômica: se duas pessoas tentarem ao mesmo tempo, só a primeira fica.
+    const claimed = await db.collection('kv').updateOne({ _id: 'ownerClaim' }, { $setOnInsert: { value: email } }, { upsert: true });
+    if (!claimed.upsertedCount && (await getKv(db, 'ownerClaim')) !== email) return res.status(409).json({ error: 'O acesso do dono já foi criado. Use o Entrar.' });
+    await setKv(db, 'ownerLogin', email);
+    await password.set(db, 'owner', next);
+    await setSession(req, res, 'owner');
+    res.status(201).json({ ok: true, redirect: '/admin' });
+  });
+
+  // Login único: se for o e-mail e a senha do dono, entra no painel. Senão, segue como login de cliente.
+  app.post('/api/client/login', async (req, res, next) => {
+    const login = cleanEmail(req.body?.login);
+    const owner = login && (await ownerLogin());
+    if (!owner || login !== owner) return next();
+    if (tooManyFails(req)) return res.status(429).json({ error: TOO_MANY });
+    if (!(await password.verify(db, 'owner', req.body?.password || ''))) return next();
+    await setSession(req, res, 'owner');
+    res.json({ owner: true, redirect: '/admin' });
+  });
+
+  app.post('/api/client/register', async (req, res, next) => {
+    const email = cleanEmail(req.body?.email);
+    if (email && email === (await ownerLogin())) return res.status(409).json({ error: 'Esse e-mail é do dono do estabelecimento. Use o Entrar.' });
+    next();
+  });
+
   const { currentClient } = mountClientRoutes(app, { db, sign, tooManyFails, registerFail, TOO_MANY, requireAdmin, baseUrl });
 
   // ---------- Público ----------
@@ -166,7 +215,7 @@ async function createApp({ db, publicUrl }) {
 
   app.post('/api/admin/login', async (req, res) => {
     if (tooManyFails(req)) return res.status(429).json({ error: TOO_MANY });
-    if (!(await password.exists(db, 'owner'))) return res.status(401).json({ error: 'O painel ainda não tem senha. Peça a senha provisória a quem cuida do site.' });
+    if (!(await password.exists(db, 'owner'))) return res.status(401).json({ error: 'O painel ainda não tem senha. Abra a página inicial do site para criar o acesso do dono.' });
     if (!(await password.verify(db, 'owner', req.body?.password || ''))) {
       registerFail(req);
       return res.status(401).json({ error: 'Senha incorreta.' });
@@ -182,7 +231,7 @@ async function createApp({ db, publicUrl }) {
 
   app.get('/api/admin/me', async (req, res) => {
     const loggedIn = await isLoggedIn(req, 'owner');
-    res.json({ loggedIn, mustChange: loggedIn && (await password.isTemporary(db, 'owner')) });
+    res.json({ loggedIn, mustChange: loggedIn && (await password.isTemporary(db, 'owner')), needsSetup: !(await password.exists(db, 'owner')) });
   });
 
   /** Troca de senha do dono: obrigatória no primeiro acesso, e disponível a qualquer momento. */
@@ -244,6 +293,7 @@ async function createApp({ db, publicUrl }) {
     res.json({
       ownerHasPassword: await password.exists(db, 'owner'),
       ownerTemporary: await password.isTemporary(db, 'owner'),
+      ownerLogin: await ownerLogin(),
       businessName: (await getSettings(db)).businessName,
     });
   });

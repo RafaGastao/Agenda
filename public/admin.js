@@ -91,7 +91,7 @@ $('#login-form').addEventListener('submit', async (e) => {
 
 $('#logout').addEventListener('click', async () => {
   await api('/api/admin/logout', { method: 'POST' });
-  showLogin();
+  location.href = '/';
 });
 
 // ---------- Reservas ----------
@@ -301,7 +301,8 @@ async function loadGoogle() {
 (async () => {
   const params = new URLSearchParams(location.search);
   const g = params.get('google');
-  const { loggedIn, mustChange } = await api('/api/admin/me');
+  const { loggedIn, mustChange, needsSetup } = await api('/api/admin/me');
+  if (needsSetup) { location.href = '/#conta'; return; } // primeiro acesso é feito na página inicial
   if (!loggedIn) return showLogin();
   if (mustChange) return showChangePassword(true);
   if (g) {
