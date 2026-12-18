@@ -311,20 +311,43 @@ $('#go-login').addEventListener('click', () => {
   showTab('conta');
 });
 
-// Esqueci minha senha
+// Entrar / Criar conta / Esqueci minha senha (uma tela de cada vez)
+const AUTH_TEXT = {
+  login: ['Que bom ver você!', 'Entre para reservar e acompanhar seus horários.'],
+  register: ['Crie sua conta', 'Leva menos de um minuto.'],
+  forgot: ['Esqueceu a senha?', 'Sem problema, a gente te ajuda.'],
+};
+
+function showAuth(mode) {
+  ['login', 'register', 'forgot'].forEach((m) => $(`#${m}-form`).classList.toggle('hidden', m !== mode));
+  $('#auth-switch').classList.toggle('hidden', mode === 'forgot');
+  document.querySelectorAll('#auth-switch [data-auth]').forEach((b) => b.classList.toggle('active', b.dataset.auth === mode));
+  [$('#auth-title').textContent, $('#auth-sub').textContent] = AUTH_TEXT[mode];
+  ['#login-msg', '#register-msg', '#forgot-msg'].forEach((id) => { $(id).innerHTML = ''; });
+}
+
+document.querySelectorAll('#auth-switch [data-auth]').forEach((b) => b.addEventListener('click', () => showAuth(b.dataset.auth)));
+document.querySelectorAll('[data-auth-go]').forEach((a) => a.addEventListener('click', (e) => {
+  e.preventDefault();
+  showAuth(a.dataset.authGo);
+}));
+
+document.querySelectorAll('.show-pw').forEach((btn) => btn.addEventListener('click', () => {
+  const input = document.getElementById(btn.dataset.show);
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  btn.textContent = show ? 'Ocultar' : 'Mostrar';
+}));
+
 $('#open-forgot').addEventListener('click', (e) => {
   e.preventDefault();
-  $('#login-form').classList.add('hidden');
-  $('#register-form').classList.add('hidden');
-  $('#forgot-form').classList.remove('hidden');
-  $('#forgot-msg').innerHTML = '';
+  showAuth('forgot');
   $('#fg-email').focus();
 });
 
-$('#close-forgot').addEventListener('click', () => {
-  $('#forgot-form').classList.add('hidden');
-  $('#login-form').classList.remove('hidden');
-  $('#register-form').classList.remove('hidden');
+$('#close-forgot').addEventListener('click', (e) => {
+  e.preventDefault();
+  showAuth('login');
 });
 
 $('#forgot-form').addEventListener('submit', async (e) => {

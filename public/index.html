@@ -63,43 +63,100 @@
       </form>
 
       <!-- Sem login -->
-      <div id="acc-guest">
-        <form class="card" id="login-form">
-          <h2>Entrar</h2>
-          <p class="muted">Clientes e dono do estabelecimento entram por aqui.</p>
-          <label for="l-login">Telefone ou e-mail</label>
-          <input id="l-login" required autocomplete="username" placeholder="(11) 99999-9999 ou voce@email.com">
-          <label for="l-pw">Senha</label>
-          <input id="l-pw" type="password" required autocomplete="current-password">
-          <div id="login-msg"></div>
-          <button class="btn" style="margin-top:12px">Entrar</button>
-          <p style="margin-bottom:0"><a href="#" id="open-forgot">Esqueci minha senha</a></p>
-        </form>
-        <form class="card hidden" id="forgot-form">
-          <h2>Esqueci minha senha</h2>
-          <p class="muted">Digite o e-mail da sua conta. Vamos mandar um link para você criar uma nova senha.</p>
-          <label for="fg-email">E-mail</label>
-          <input id="fg-email" type="email" required autocomplete="email">
-          <div id="forgot-msg"></div>
-          <div class="row" style="margin-top:12px">
-            <button type="button" class="btn secondary" id="close-forgot">Voltar</button>
-            <button class="btn">Enviar link</button>
+      <div id="acc-guest" class="auth">
+        <div class="auth-card">
+          <div class="auth-top">
+            <div class="auth-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/></svg>
+            </div>
+            <h2 id="auth-title">Que bom ver você!</h2>
+            <p class="muted" id="auth-sub">Entre para reservar e acompanhar seus horários.</p>
           </div>
-        </form>
-        <form class="card" id="register-form">
-          <h2>Criar conta</h2>
-          <p class="muted">Para reservar é preciso ter uma conta. Com ela você vê e cancela suas reservas e recupera a senha pelo e-mail se esquecer.</p>
-          <label for="r-name">Nome</label>
-          <input id="r-name" required maxlength="80" autocomplete="name">
-          <label for="r-phone">Telefone / WhatsApp</label>
-          <input id="r-phone" type="tel" required autocomplete="tel" placeholder="(11) 99999-9999">
-          <label for="r-email">E-mail</label>
-          <input id="r-email" type="email" required maxlength="120" autocomplete="email">
-          <label for="r-pw">Senha (mínimo 6 caracteres)</label>
-          <input id="r-pw" type="password" required minlength="6" autocomplete="new-password">
-          <div id="register-msg"></div>
-          <button class="btn" style="margin-top:12px">Criar conta</button>
-        </form>
+
+          <div class="auth-switch" id="auth-switch" role="tablist">
+            <button type="button" role="tab" data-auth="login" class="active">Entrar</button>
+            <button type="button" role="tab" data-auth="register">Criar conta</button>
+          </div>
+
+          <form id="login-form" class="auth-form">
+            <div class="field">
+              <label for="l-login">Telefone ou e-mail</label>
+              <div class="input-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+                <input id="l-login" required autocomplete="username" placeholder="(11) 99999-9999 ou voce@email.com">
+              </div>
+            </div>
+            <div class="field">
+              <div class="label-row">
+                <label for="l-pw">Senha</label>
+                <a href="#" id="open-forgot" class="link">Esqueci minha senha</a>
+              </div>
+              <div class="input-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <input id="l-pw" type="password" required autocomplete="current-password" placeholder="Sua senha">
+                <button type="button" class="show-pw" data-show="l-pw">Mostrar</button>
+              </div>
+            </div>
+            <div id="login-msg"></div>
+            <button class="btn block">Entrar</button>
+            <p class="auth-foot muted">Ainda não tem conta? <a href="#" class="link" data-auth-go="register">Crie agora, é grátis</a></p>
+          </form>
+
+          <form id="register-form" class="auth-form hidden">
+            <div class="field">
+              <label for="r-name">Seu nome</label>
+              <div class="input-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+                <input id="r-name" required maxlength="80" autocomplete="name" placeholder="Como podemos te chamar?">
+              </div>
+            </div>
+            <div class="field">
+              <label for="r-phone">Telefone / WhatsApp</label>
+              <div class="input-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+                <input id="r-phone" type="tel" required autocomplete="tel" placeholder="(11) 99999-9999">
+              </div>
+            </div>
+            <div class="field">
+              <label for="r-email">E-mail</label>
+              <div class="input-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+                <input id="r-email" type="email" required maxlength="120" autocomplete="email" placeholder="voce@email.com">
+              </div>
+            </div>
+            <div class="field">
+              <label for="r-pw">Crie uma senha</label>
+              <div class="input-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <input id="r-pw" type="password" required minlength="6" autocomplete="new-password" placeholder="Mínimo 6 caracteres">
+                <button type="button" class="show-pw" data-show="r-pw">Mostrar</button>
+              </div>
+            </div>
+            <div id="register-msg"></div>
+            <button class="btn block">Criar minha conta</button>
+            <ul class="perks">
+              <li>Reserve seu horário em poucos toques</li>
+              <li>Veja e cancele suas reservas quando quiser</li>
+              <li>Recupere a senha pelo e-mail se esquecer</li>
+            </ul>
+            <p class="auth-foot muted">Já tem conta? <a href="#" class="link" data-auth-go="login">Entrar</a></p>
+          </form>
+
+          <form id="forgot-form" class="auth-form hidden">
+            <p class="muted" style="margin-top:0">Digite o e-mail da sua conta. Vamos mandar um link para você criar uma nova senha.</p>
+            <div class="field">
+              <label for="fg-email">E-mail</label>
+              <div class="input-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+                <input id="fg-email" type="email" required autocomplete="email" placeholder="voce@email.com">
+              </div>
+            </div>
+            <div id="forgot-msg"></div>
+            <button class="btn block">Enviar link</button>
+            <p class="auth-foot"><a href="#" class="link" id="close-forgot">Voltar para entrar</a></p>
+          </form>
+        </div>
+        <p class="auth-note muted">O dono do estabelecimento também entra por aqui, com o e-mail do painel.</p>
       </div>
 
       <!-- Trocar senha (obrigatório com senha provisória) -->
