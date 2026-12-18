@@ -24,7 +24,7 @@ Site de agendamento de horários. O cliente escolhe um dia e um horário livre n
 
 ## Rodar no computador
 
-Precisa do [Node.js](https://nodejs.org) 20.19 ou mais novo e de um banco **MongoDB**. O mais fácil é usar o mesmo banco grátis do MongoDB Atlas (veja "Publicar na internet") e colocar a connection string em `MONGODB_URI`. Sem `MONGODB_URI`, o site procura um MongoDB rodando no próprio computador (`mongodb://127.0.0.1:27017/agenda`).
+Precisa do [Node.js](https://nodejs.org) 20.19 ou mais novo e de um banco **MongoDB**. Pode ser um banco do MongoDB Atlas: coloque a connection string em `MONGODB_URI`. Sem `MONGODB_URI`, o site procura um MongoDB rodando no próprio computador (`mongodb://127.0.0.1:27017/agenda`).
 
 ```bash
 npm install
@@ -100,21 +100,7 @@ Pronto: cada nova reserva vira um evento no Google Agenda do dono (e no celular 
 
 ## Publicar na internet
 
-O banco fica no **MongoDB Atlas** (plano grátis M0) e o site no **Render** (plano grátis). Assim as reservas e senhas não se perdem quando o Render reinicia ou faz deploy.
-
-**1. Criar o banco no MongoDB Atlas**
-1. Crie uma conta em [mongodb.com/atlas](https://www.mongodb.com/atlas) e crie um cluster **M0 (Free)**. Escolha uma região perto do Render (ex.: AWS / N. Virginia se o Render estiver em Virginia/Ohio).
-2. Em **Database Access**, crie um usuário com senha (use só letras e números na senha, para não precisar escapar caracteres na URL).
-3. Em **Network Access**, clique em **Add IP Address** e libere `0.0.0.0/0` (o Render grátis não tem IP fixo).
-4. Em **Connect > Drivers**, copie a connection string. Troque `<db_password>` pela senha do usuário e coloque o nome do banco antes do `?`, assim: `mongodb+srv://usuario:senha@cluster0.xxxxx.mongodb.net/agenda?retryWrites=true&w=majority`.
-
-**2. Subir o site no Render**
-1. **New > Web Service**, conecte este repositório. Plano **Free**.
-2. Build command: `npm install`. Start command: `npm start`.
-3. Em **Environment**, crie `MONGODB_URI` com a connection string do passo anterior e `PUBLIC_URL` com o endereço do site (ex.: `https://minhaagenda.onrender.com`). Se for usar o Google Agenda, crie também as variáveis do Google.
-4. Depois do deploy, veja o código de instalação no **Logs** do Render e abra `/dev` para criar sua senha.
-
-> No plano grátis, o Render "dorme" depois de 15 minutos sem visitas e o primeiro acesso depois disso demora uns 30 a 60 segundos. Os dados ficam guardados no Atlas, nada se perde.
+Rode em qualquer serviço com Node.js (ex.: Render) e defina `MONGODB_URI` com a connection string do banco (ex.: MongoDB Atlas) e `PUBLIC_URL` com o endereço do site. Depois do deploy, veja o código de instalação no log e abra `/dev` para criar sua senha.
 
 ## Como funciona por dentro
 
