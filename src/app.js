@@ -7,6 +7,7 @@ const google = require('./google');
 const mail = require('./mail');
 const password = require('./password');
 const { mountClientRoutes } = require('./clients');
+const { createHolidays } = require('./holidays');
 
 const COOKIES = { owner: 'agenda_admin', dev: 'agenda_dev' };
 const SESSION_DAYS = 30;
@@ -16,7 +17,7 @@ const ACTIVE = ['pending', 'confirmed'];
 /** Campos internos que não vão para as respostas. */
 const HIDE = { projection: { _id: 0, slot: 0 } };
 
-async function createApp({ db, publicUrl }) {
+async function createApp({ db, publicUrl, fetchHolidays }) {
   const app = express();
   app.set('trust proxy', true);
   app.use(express.json({ limit: '50kb' }));
@@ -45,8 +46,6 @@ async function createApp({ db, publicUrl }) {
     const value = `${exp}.${ver}.${sign(`${who}.${exp}.${ver}`)}`;
     const secure = req.secure ? '; Secure' : '';
     res.append('Set-Cookie', `${COOKIES[who]}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure}`);
-    // Uma pessoa por navegador: entrar como dono sai da conta de cliente.
-    if (who === 'owner') res.append('Set-Cookie', 'agenda_cliente=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
   }
 
   function clearSession(res, who) {
@@ -88,10 +87,22 @@ async function createApp({ db, publicUrl }) {
   const bookedTimes = async (date) => (await bookings.find({ date, status: { $in: ACTIVE } }, { projection: { time: 1 } }).toArray()).map((r) => r.time);
   const isBlocked = async (date) => !!(await blockedDays.findOne({ _id: date }));
 
+  // Feriados nacionais (BrasilAPI). Com "Fechar nos feriados" ligado, o dia some da
+  // agenda, a não ser que o dono tenha aberto aquele feriado no painel.
+  const holidays = createHolidays(db, fetchHolidays);
+  const openHolidays = async () => new Set((await getKv(db, 'openHolidays')) || []);
+  /** Map data -> { name, closed } dos feriados entre duas datas. */
+  async function holidayInfo(from, to, settings) {
+    const [map, open] = await Promise.all([holidays.between(from, to), openHolidays()]);
+    const out = new Map();
+    for (const [date, name] of map) out.set(date, { name, closed: settings.closeOnHolidays !== false && !open.has(date) });
+    return out;
+  }
+
   async function slotsFor(date, settings) {
     settings ||= await getSettings(db);
-    const [booked, blocked] = await Promise.all([bookedTimes(date), isBlocked(date)]);
-    return slotsForDate({ settings, dateStr: date, bookedTimes: booked, blocked });
+    const [booked, blocked, hol] = await Promise.all([bookedTimes(date), isBlocked(date), holidayInfo(date, date, settings)]);
+    return slotsForDate({ settings, dateStr: date, bookedTimes: booked, blocked: blocked || !!hol.get(date)?.closed });
   }
 
   const baseUrl = (req) => publicUrl || `${req.protocol}://${req.get('host')}`;
@@ -171,15 +182,17 @@ async function createApp({ db, publicUrl }) {
     for (let i = 0; i <= Number(settings.daysAhead); i++) dates.push(addDays(today, i));
     // Duas consultas para o período todo, em vez de duas por dia.
     const last = dates.at(-1);
-    const [active, blocked] = await Promise.all([
+    const [active, blocked, hol] = await Promise.all([
       bookings.find({ date: { $gte: today, $lte: last }, status: { $in: ACTIVE } }, { projection: { date: 1, time: 1 } }).toArray(),
       blockedDays.find({ _id: { $gte: today, $lte: last } }).toArray(),
+      holidayInfo(today, last, settings),
     ]);
     const blockedSet = new Set(blocked.map((b) => b._id));
     const days = dates.map((date) => {
       const bookedTimes = active.filter((b) => b.date === date).map((b) => b.time);
-      const free = slotsForDate({ settings, dateStr: date, bookedTimes, blocked: blockedSet.has(date) }).filter((s) => s.available).length;
-      return { date, free };
+      const h = hol.get(date);
+      const free = slotsForDate({ settings, dateStr: date, bookedTimes, blocked: blockedSet.has(date) || !!h?.closed }).filter((s) => s.available).length;
+      return h ? { date, free, holiday: h.name } : { date, free };
     });
     res.json({ days });
   });
@@ -187,7 +200,9 @@ async function createApp({ db, publicUrl }) {
   app.get('/api/slots', async (req, res) => {
     const { date } = req.query;
     if (!isValidDate(date)) return res.status(400).json({ error: 'Data inválida.' });
-    res.json({ date, slots: await slotsFor(date) });
+    const settings = await getSettings(db);
+    const h = (await holidayInfo(date, date, settings)).get(date);
+    res.json({ date, slots: await slotsFor(date, settings), ...(h ? { holiday: h.name } : {}) });
   });
 
   app.post('/api/bookings', async (req, res) => {
@@ -409,6 +424,7 @@ async function createApp({ db, publicUrl }) {
       daysAhead: int(input.daysAhead, 1, 180, current.daysAhead),
       minNoticeMinutes: int(input.minNoticeMinutes, 0, 10080, current.minNoticeMinutes),
       requireApproval: typeof input.requireApproval === 'boolean' ? input.requireApproval : current.requireApproval,
+      closeOnHolidays: typeof input.closeOnHolidays === 'boolean' ? input.closeOnHolidays : current.closeOnHolidays,
       weekly,
     };
     await setKv(db, 'settings', next);
@@ -425,6 +441,28 @@ async function createApp({ db, publicUrl }) {
     if (!isValidDate(date)) return res.status(400).json({ error: 'Data inválida.' });
     const reason = String(req.body?.reason || '').trim().slice(0, 100);
     await blockedDays.updateOne({ _id: date }, { $set: { reason } }, { upsert: true });
+    res.json({ ok: true });
+  });
+
+  /** Feriados nacionais dos próximos 12 meses, com o que está fechado. */
+  app.get('/api/admin/holidays', requireAdmin, async (req, res) => {
+    const settings = await getSettings(db);
+    const today = nowLocal().date;
+    const info = await holidayInfo(today, addDays(today, 365), settings);
+    res.json({
+      closeOnHolidays: settings.closeOnHolidays !== false,
+      holidays: [...info].sort(([a], [b]) => a.localeCompare(b)).map(([date, h]) => ({ date, name: h.name, closed: h.closed })),
+    });
+  });
+
+  /** Abrir (ou fechar de novo) um feriado específico. */
+  app.put('/api/admin/holidays/:date', requireAdmin, async (req, res) => {
+    const date = String(req.params.date);
+    if (!isValidDate(date)) return res.status(400).json({ error: 'Data inválida.' });
+    const open = await openHolidays();
+    if (req.body?.open) open.add(date); else open.delete(date);
+    const today = nowLocal().date;
+    await setKv(db, 'openHolidays', [...open].filter((d) => d >= today).sort());
     res.json({ ok: true });
   });
 

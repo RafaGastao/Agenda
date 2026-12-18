@@ -15,7 +15,7 @@ Site de agendamento de horários. O cliente escolhe um dia e um horário livre n
 **Painel do dono** (`/admin`, protegido por senha)
 - **Reservas**: lista das próximas reservas, com botões para cancelar, aceitar ou recusar, ligar e avisar o cliente pelo WhatsApp.
 - **Horários de atendimento**: dados do estabelecimento, duração de cada horário, antecedência mínima, quantos dias ficam abertos para reserva, expediente de cada dia da semana com pausa para almoço e a opção **Aprovar reservas manualmente**.
-- **Folgas**: fechar dias específicos (feriados, férias).
+- **Folgas**: fechar dias específicos (folgas, férias, feriados da cidade) e ver os **feriados nacionais**, que vêm sozinhos da [BrasilAPI](https://brasilapi.com.br) e ficam fechados na agenda (dá para abrir um feriado específico, ou desligar "Fechar nos feriados nacionais" em Horários de atendimento). Se a BrasilAPI estiver fora do ar, o site calcula os feriados nacionais sozinho.
 - **Clientes**: lista de quem tem conta, com botão para gerar uma senha provisória (e mandar pelo WhatsApp) quando o cliente esquece a senha.
 - **Google Agenda**: botão **Conectar com Google**.
 - Dá para "instalar" o painel na tela inicial do celular (no navegador, "Adicionar à tela inicial").
@@ -58,7 +58,8 @@ Nenhuma senha fica no código nem no GitHub. Elas são criadas dentro do própri
 **Primeiro acesso do dono (sem código, sem mexer no Render)**
 1. Na primeira vez que alguém abre o site, aparece a tela **Bem-vindo! Cadastre o seu estabelecimento**. O dono preenche o nome do estabelecimento (e, se quiser, endereço e telefone), o e-mail dele e uma senha, e já cai no painel.
 2. Só o primeiro cadastro é aceito. Depois disso essa tela some e ninguém mais consegue criar o acesso do dono. Por isso, abra o site (ou mande o dono abrir) logo depois de publicar.
-3. Dali em diante o dono entra pela aba **Entrar** do próprio site, com o mesmo e-mail e senha, igual aos clientes: o site reconhece que é o dono e leva para o painel. Os clientes continuam criando conta e entrando pela mesma aba.
+3. O dono pode ficar logado no painel e numa conta de cliente ao mesmo tempo, no mesmo navegador (útil para testar uma reserva). Quando está no painel, aparece o botão **Meu painel** no topo do site. Cliente nunca acessa o painel.
+4. Dali em diante o dono entra pela aba **Entrar** do próprio site, com o mesmo e-mail e senha, igual aos clientes: o site reconhece que é o dono e leva para o painel. Os clientes continuam criando conta e entrando pela mesma aba.
 
 **Se o dono esquecer a senha**
 1. Em `/dev`, clique em **Gerar senha provisória**. A senha aparece uma única vez, com botões para copiar a mensagem ou mandar pelo WhatsApp.
@@ -112,6 +113,7 @@ Rode em qualquer serviço com Node.js (ex.: Render) e defina `MONGODB_URI` com a
 - `src/app.js`: rotas da API (site público, painel e Google).
 - `src/slots.js`: cálculo dos horários livres.
 - `src/google.js`: login com Google (OAuth) e criação/remoção de eventos.
+- `src/holidays.js`: feriados nacionais (BrasilAPI, com cálculo próprio de reserva).
 - `src/password.js`: senhas do desenvolvedor e do dono (hash scrypt).
 - `src/clients.js`: contas de cliente, "Minhas reservas" e recuperação de senha.
 - `src/mail.js`: envio de e-mails (configurado em `/dev`).

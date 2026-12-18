@@ -167,3 +167,8 @@ table.week td { padding: 6px 4px; border-bottom: 1px solid var(--border); vertic
 table.week input[type="time"] { padding: 6px; min-width: 90px; }
 table.week input[type="checkbox"] { width: auto; }
 .week-wrap { overflow-x: auto; }
+
+/* Link do painel no topo do site (só aparece para o dono logado) */
+a.panel-link { float: right; margin-top: 4px; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.18); color: #fff; text-decoration: none; font-weight: 600; white-space: nowrap; }
+.day small.holiday { display: block; color: #b45309; font-weight: 600; }
+.day.active small.holiday { color: #fde68a; }

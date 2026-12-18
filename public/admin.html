@@ -90,6 +90,11 @@
           <span><strong>Aprovar reservas manualmente</strong><br><span class="muted">A reserva chega como pendente e você aceita ou recusa aqui no painel.</span></span>
         </label>
 
+        <label style="display:flex;gap:8px;align-items:center;font-weight:normal;margin-top:14px">
+          <input type="checkbox" id="s-holidays" style="width:auto">
+          <span><strong>Fechar nos feriados nacionais</strong><br><span class="muted">Os feriados vêm automaticamente da BrasilAPI. Dá para abrir um feriado específico na aba Folgas.</span></span>
+        </label>
+
         <h2 style="margin-top:24px">Expediente da semana</h2>
         <div class="week-wrap">
           <table class="week">
@@ -105,7 +110,7 @@
     <section id="tab-folgas" class="hidden">
       <form class="card" id="block-form">
         <h2>Fechar um dia</h2>
-        <p class="muted">Feriados, folgas ou férias: o dia fica sem horários no site.</p>
+        <p class="muted">Folgas, férias ou feriados da sua cidade: o dia fica sem horários no site.</p>
         <div class="row">
           <div><label for="b-date">Data</label><input id="b-date" type="date" required></div>
           <div><label for="b-reason">Motivo (opcional)</label><input id="b-reason" maxlength="100"></div>
@@ -115,6 +120,11 @@
       <div class="card">
         <h2>Dias fechados</h2>
         <div id="blocked"></div>
+      </div>
+      <div class="card">
+        <h2>Feriados nacionais</h2>
+        <p class="muted" id="holidays-intro"></p>
+        <div id="holidays"></div>
       </div>
     </section>
 

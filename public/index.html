@@ -9,6 +9,7 @@
 <body>
   <header>
     <div class="container">
+      <a href="/admin" id="panel-link" class="panel-link hidden">Meu painel</a>
       <h1 id="biz-name">Agendamento</h1>
       <p id="biz-desc"></p>
       <nav class="tabs">
@@ -60,16 +61,6 @@
         <div id="owner-setup-msg"></div>
         <button class="btn" style="margin-top:12px">Cadastrar e abrir meu painel</button>
       </form>
-
-      <!-- Dono logado: não mistura com a conta de cliente -->
-      <div class="card hidden" id="acc-owner">
-        <h2>Você está como dono</h2>
-        <p class="muted">Este navegador está conectado ao painel do estabelecimento. Para reservar um horário como cliente, saia do painel aqui (ou abra o site numa janela anônima).</p>
-        <div class="row" style="margin-top:12px">
-          <a class="btn" href="/admin" style="text-align:center">Abrir meu painel</a>
-          <button type="button" class="btn secondary" id="owner-logout">Sair do painel</button>
-        </div>
-      </div>
 
       <!-- Sem login -->
       <div id="acc-guest">
@@ -150,13 +141,6 @@
     <form class="modal" id="booking-form">
       <h2 style="margin-top:0">Confirmar reserva</h2>
       <p id="modal-when"></p>
-      <div id="owner-cant-book" class="hidden">
-        <p>Você está conectado como <strong>dono</strong>. Para reservar como cliente, saia do painel na aba <strong>Meu painel</strong> ou use uma janela anônima.</p>
-        <div class="row" style="margin-top:14px">
-          <button type="button" class="btn secondary" data-close>Voltar</button>
-          <button type="button" class="btn" id="go-owner">Ver opções</button>
-        </div>
-      </div>
       <div id="need-login" class="hidden">
         <p>Para reservar, entre na sua conta ou crie uma. É rapidinho!</p>
         <div class="row" style="margin-top:14px">

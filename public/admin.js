@@ -65,7 +65,7 @@ $('#pw-form').addEventListener('submit', async (e) => {
   }
 });
 
-const loaders = { reservas: loadBookings, expediente: loadSettings, folgas: loadBlocked, clientes: loadClients, google: loadGoogle };
+const loaders = { reservas: loadBookings, expediente: loadSettings, folgas: () => Promise.all([loadBlocked(), loadHolidays()]), clientes: loadClients, google: loadGoogle };
 
 function showTab(name) {
   $('#nav').classList.remove('hidden');
@@ -162,6 +162,7 @@ async function loadSettings() {
   $('#s-ahead').value = s.daysAhead;
   $('#s-notice').value = s.minNoticeMinutes;
   $('#s-approval').checked = !!s.requireApproval;
+  $('#s-holidays').checked = s.closeOnHolidays !== false;
   // Mostra de segunda a domingo.
   $('#week').innerHTML = [1, 2, 3, 4, 5, 6, 0].map((d) => {
     const w = s.weekly[d];
@@ -202,6 +203,7 @@ $('#settings-form').addEventListener('submit', async (e) => {
           daysAhead: Number($('#s-ahead').value),
           minNoticeMinutes: Number($('#s-notice').value),
           requireApproval: $('#s-approval').checked,
+          closeOnHolidays: $('#s-holidays').checked,
           weekly,
         },
       }),
@@ -226,6 +228,25 @@ async function loadBlocked() {
   wrap.querySelectorAll('[data-unblock]').forEach((btn) => btn.addEventListener('click', async () => {
     await api(`/api/admin/blocked/${btn.dataset.unblock}`, { method: 'DELETE' });
     loadBlocked();
+  }));
+}
+
+async function loadHolidays() {
+  const { closeOnHolidays, holidays } = await api('/api/admin/holidays');
+  $('#holidays-intro').textContent = closeOnHolidays
+    ? 'Os feriados ficam fechados na agenda. Se quiser atender em algum, toque em Abrir.'
+    : 'Você está atendendo nos feriados. Para fechar todos, ligue "Fechar nos feriados nacionais" em Horários de atendimento.';
+  const wrap = $('#holidays');
+  if (!holidays.length) { wrap.innerHTML = '<p class="muted">Nenhum feriado encontrado.</p>'; return; }
+  wrap.innerHTML = holidays.map((h) => `
+    <div class="list-item">
+      <div><strong>${formatDate(h.date)}</strong> <span class="muted">· ${esc(h.name)}</span><br>
+        <span class="badge ${h.closed ? 'muted' : ''}">${h.closed ? 'Fechado' : 'Aberto'}</span></div>
+      ${closeOnHolidays ? `<button class="btn small secondary" data-holiday="${esc(h.date)}" data-open="${h.closed ? '1' : ''}">${h.closed ? 'Abrir' : 'Fechar'}</button>` : ''}
+    </div>`).join('');
+  wrap.querySelectorAll('[data-holiday]').forEach((btn) => btn.addEventListener('click', async () => {
+    await api(`/api/admin/holidays/${btn.dataset.holiday}`, { method: 'PUT', body: JSON.stringify({ open: !!btn.dataset.open }) });
+    loadHolidays();
   }));
 }
 

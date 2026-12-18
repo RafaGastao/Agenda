@@ -8,14 +8,18 @@ const password = require('../src/password');
 // Os testes precisam de um MongoDB (local ou MONGODB_TEST_URI). Cada teste usa um banco novo, apagado no fim.
 const TEST_URI = process.env.MONGODB_TEST_URI || 'mongodb://127.0.0.1:27017';
 
+// Feriados de mentira nos testes (sem internet). Cada teste pode trocar a lista.
+let fakeHolidays = [];
+
 async function start() {
+  fakeHolidays = [];
   const db = await openDb(TEST_URI, `agenda_test_${crypto.randomBytes(6).toString('hex')}`);
   // Abre todos os dias, o dia inteiro, para os testes não dependerem do relógio.
   const s = await getSettings(db);
   const weekly = {};
   for (let d = 0; d < 7; d++) weekly[d] = { open: true, start: '00:00', end: '23:59', breakStart: '', breakEnd: '' };
   await setKv(db, 'settings', { ...s, weekly, minNoticeMinutes: 0, slotMinutes: 30, requireApproval: false });
-  const app = await createApp({ db });
+  const app = await createApp({ db, fetchHolidays: async () => fakeHolidays });
   const server = await new Promise((resolve) => { const srv = app.listen(0, () => resolve(srv)); });
   // Fechar o servidor também apaga o banco do teste e fecha a conexão.
   const closeServer = server.close.bind(server);
@@ -395,24 +399,65 @@ test('login único: e-mail do dono no "Entrar" leva ao painel; cliente continua 
   assert.equal((await cli('GET', '/api/admin/bookings')).status, 401);
 });
 
-test('rotas protegidas: cliente não entra no painel, e dono e cliente não se misturam no mesmo navegador', async (t) => {
+test('rotas protegidas: cliente não entra no painel, e dá para ser dono e cliente no mesmo navegador', async (t) => {
   const { server, call, newClient } = await start();
   t.after(() => server.close());
   await call('POST', '/api/owner/setup', { businessName: 'Loja', email: 'dono@loja.com', password: 'donosenha' });
   const browser = newClient();
   // Cliente logado não acessa nada do painel.
   await browser('POST', '/api/client/register', { name: 'Ana', phone: '11988887777', email: 'ana@x.com', password: 'senhaana' });
-  for (const path of ['/api/admin/bookings', '/api/admin/settings', '/api/admin/clients']) {
+  for (const path of ['/api/admin/bookings', '/api/admin/settings', '/api/admin/clients', '/api/admin/holidays']) {
     assert.equal((await browser('GET', path)).status, 401, path);
   }
   assert.equal((await browser('GET', '/api/admin/me')).body.loggedIn, false);
-  // Entrou como dono no mesmo navegador: sai da conta de cliente.
+  // Entra como dono no mesmo navegador: continua cliente também.
   await browser('POST', '/api/client/login', { login: 'dono@loja.com', password: 'donosenha' });
   assert.equal((await browser('GET', '/api/admin/me')).body.loggedIn, true);
-  assert.equal((await browser('GET', '/api/client/me')).body.client, null);
-  // Entrou como cliente de novo: sai do painel.
-  await browser('POST', '/api/client/login', { login: 'ana@x.com', password: 'senhaana' });
+  assert.equal((await browser('GET', '/api/admin/bookings')).status, 200);
   assert.equal((await browser('GET', '/api/client/me')).body.client.name, 'Ana');
-  assert.equal((await browser('GET', '/api/admin/me')).body.loggedIn, false);
+  // E consegue reservar como cliente.
+  const { date, time } = await firstFreeSlot(browser);
+  assert.equal((await browser('POST', '/api/bookings', { date, time })).status, 201);
+  // Sair do painel não tira a conta de cliente, e vice-versa.
+  await browser('POST', '/api/admin/logout');
   assert.equal((await browser('GET', '/api/admin/bookings')).status, 401);
+  assert.equal((await browser('GET', '/api/client/me')).body.client.name, 'Ana');
+});
+
+test('feriados: fecham a agenda, aparecem para o cliente e o dono pode abrir um', async (t) => {
+  const { server, call } = await start();
+  t.after(() => server.close());
+  const { nowLocal, addDays } = require('../src/slots');
+  const day = addDays(nowLocal().date, 2);
+  fakeHolidays = [{ date: day, name: 'Feriado de teste' }];
+  await call('POST', '/api/owner/setup', { businessName: 'Loja', email: 'dono@loja.com', password: 'donosenha' });
+  let d = (await call('GET', '/api/days')).body.days.find((x) => x.date === day);
+  assert.equal(d.holiday, 'Feriado de teste');
+  assert.equal(d.free, 0);
+  let slots = (await call('GET', `/api/slots?date=${day}`)).body;
+  assert.equal(slots.holiday, 'Feriado de teste');
+  assert.equal(slots.slots.length, 0);
+  const { body: hol } = await call('GET', '/api/admin/holidays');
+  assert.equal(hol.closeOnHolidays, true);
+  assert.deepEqual(hol.holidays.find((h) => h.date === day), { date: day, name: 'Feriado de teste', closed: true });
+  // Dono abre esse feriado.
+  assert.equal((await call('PUT', `/api/admin/holidays/${day}`, { open: true })).status, 200);
+  d = (await call('GET', '/api/days')).body.days.find((x) => x.date === day);
+  assert.ok(d.free > 0);
+  assert.equal(d.holiday, 'Feriado de teste');
+  // Fecha de novo, depois desliga "fechar nos feriados" de vez.
+  await call('PUT', `/api/admin/holidays/${day}`, { open: false });
+  assert.equal((await call('GET', '/api/days')).body.days.find((x) => x.date === day).free, 0);
+  const { body: { settings } } = await call('GET', '/api/admin/settings');
+  await call('PUT', '/api/admin/settings', { settings: { ...settings, closeOnHolidays: false } });
+  assert.ok((await call('GET', '/api/days')).body.days.find((x) => x.date === day).free > 0);
+});
+
+test('feriados calculados sem a BrasilAPI', () => {
+  const { localHolidays } = require('../src/holidays');
+  const list = localHolidays(2026);
+  const names = Object.fromEntries(list.map((h) => [h.date, h.name]));
+  assert.equal(names['2026-04-03'], 'Sexta-feira Santa'); // Páscoa em 5/4/2026
+  assert.equal(names['2026-12-25'], 'Natal');
+  assert.equal(names['2026-11-20'], 'Dia da consciência negra');
 });
